@@ -706,6 +706,8 @@ export default defineSchema({
     announceAt: v.number(),
     status: v.union(v.literal("open"), v.literal("announced")),
     winnerId: v.optional(v.id("listings")),
+    /** Why the round was not held (too few Site of the Day winners that month). */
+    skippedReason: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_kind_period", ["kind", "period"])
@@ -748,6 +750,7 @@ export default defineSchema({
         bscMin: v.optional(v.number()),
         announceTime: v.optional(v.string()),
         monthlyRoundDays: v.optional(v.number()),
+        sotmMinWinners: v.optional(v.number()),
         yearlyRoundDays: v.optional(v.number()),
         yearlyAnnounceDate: v.optional(v.string()),
         resubmitMonths: v.optional(v.number()),

@@ -28,6 +28,8 @@ export const vPublicRules = v.object({
   announceTime: v.string(),
   timeZone: v.string(),
   monthlyRoundDays: v.number(),
+  /** A month needs this many Site of the Day winners for a Site of the Month round. */
+  sotmMinWinners: v.number(),
   yearlyRoundDays: v.number(),
   /** "MM-DD": the Site of the Year announcement. */
   yearlyAnnounceDate: v.string(),
@@ -50,6 +52,7 @@ export function publicRulesFrom(config: AwardConfig): PublicRules {
     announceTime: config.announceTime,
     timeZone: "Asia/Tbilisi",
     monthlyRoundDays: config.monthlyRoundDays,
+    sotmMinWinners: config.sotmMinWinners,
     yearlyRoundDays: config.yearlyRoundDays,
     yearlyAnnounceDate: config.yearlyAnnounceDate,
     resubmitMonths: config.resubmitMonths,

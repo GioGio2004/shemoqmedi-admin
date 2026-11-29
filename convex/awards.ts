@@ -7,7 +7,8 @@
 //                           best queued site becomes Site of the Day. Empty
 //                           queue: no winner, and the admins get an email.
 //   3. openRounds         — 1st of the month: Site of the Month round over
-//                           last month's SOTD winners. 1 January: Site of the
+//                           last month's SOTD winners (not held when there
+//                           are fewer than config.sotmMinWinners). 1 January: Site of the
 //                           Year round over last year's SOTM winners.
 //   4. announceRounds     — when a round's announce time comes, its best
 //                           eligible candidate wins.
@@ -178,6 +179,7 @@ export async function openRounds(ctx: MutationCtx, now: number, config: AwardCon
       period: month,
       sourceTier: "SOTD",
       prefix: `${month}-`,
+      minCandidates: config.sotmMinWinners,
       opensAt: monthOpens,
       closesAt: closes,
       announceAt: closes, // the 6th with the default 5 days
@@ -217,6 +219,8 @@ async function openRound(
     period: string;
     sourceTier: Tier;
     prefix: string;
+    /** Fewer winners than this: the round is not held (recorded as announced, no winner, no email). */
+    minCandidates?: number;
     opensAt: number;
     closesAt: number;
     announceAt: number;
@@ -236,7 +240,16 @@ async function openRound(
       )
       .collect()
   ).filter((a) => a.status === "active");
-  const candidates = [...new Set(winners.map((a) => a.listingId))];
+  const eligible = [...new Set(winners.map((a) => a.listingId))];
+  const min = r.minCandidates ?? 1;
+  const skippedReason =
+    eligible.length === 0
+      ? undefined
+      : eligible.length < min
+        ? `Not held: ${eligible.length} ${TIER_NAMES[r.sourceTier]} ${eligible.length === 1 ? "winner" : "winners"}, needs ${min}.`
+        : undefined;
+  // A round that is not held has no candidates, so no juror can score it.
+  const candidates = skippedReason ? [] : eligible;
   const roundId = await ctx.db.insert("rounds", {
     kind: r.kind,
     period: r.period,
@@ -245,6 +258,7 @@ async function openRound(
     closesAt: r.closesAt,
     announceAt: r.announceAt,
     status: candidates.length ? "open" : "announced",
+    skippedReason,
     createdAt: r.now,
   });
   await audit(ctx, {
@@ -252,10 +266,16 @@ async function openRound(
     tier: r.kind,
     period: r.period,
     roundId,
-    details: { candidates, closesAt: r.closesAt, announceAt: r.announceAt },
+    details: { candidates: eligible, minCandidates: min, closesAt: r.closesAt, announceAt: r.announceAt },
   });
   if (candidates.length === 0) {
-    await audit(ctx, { kind: "round_decided", tier: r.kind, period: r.period, roundId, reason: "No candidates." });
+    await audit(ctx, {
+      kind: "round_decided",
+      tier: r.kind,
+      period: r.period,
+      roundId,
+      reason: skippedReason ?? "No candidates.",
+    });
   }
   return true;
 }
@@ -562,6 +582,7 @@ export const overview = query({
         status: v.union(v.literal("open"), v.literal("announced")),
         closesAt: v.number(),
         announceAt: v.number(),
+        skippedReason: v.union(v.string(), v.null()),
         winner: v.union(entry, v.null()),
         results: v.array(
           v.object({
@@ -633,6 +654,7 @@ export const overview = query({
         status: r.status,
         closesAt: r.closesAt,
         announceAt: r.announceAt,
+        skippedReason: r.skippedReason ?? null,
         winner: winner ? await toEntry(ctx, winner) : null,
         results: await Promise.all(
           results.map(async (x) => ({ listing: await toEntry(ctx, x.listing), votes: x.votes, score: x.score, blocked: x.blocked })),
@@ -883,6 +905,7 @@ export const updateSettings = mutation({
     bscMin: v.optional(v.number()),
     announceTime: v.optional(v.string()),
     monthlyRoundDays: v.optional(v.number()),
+    sotmMinWinners: v.optional(v.number()),
     yearlyRoundDays: v.optional(v.number()),
     yearlyAnnounceDate: v.optional(v.string()),
     resubmitMonths: v.optional(v.number()),

@@ -148,6 +148,7 @@ describe("config", () => {
       bscMin: 8.2,
       announceTime: "00:00",
       monthlyRoundDays: 5,
+      sotmMinWinners: 10,
       yearlyRoundDays: 10,
       yearlyAnnounceDate: "01-20",
       resubmitMonths: 12,

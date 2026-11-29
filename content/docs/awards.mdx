@@ -39,6 +39,7 @@ Defaults are in `DEFAULT_CONFIG` in `convex/lib/config.ts`. An admin can change 
 | `bscMin` | 8.2 | 1 to 10 | Final score for Best Solo Creation |
 | `announceTime` | `00:00` | `HH:MM` | When awards go public, Tbilisi time |
 | `monthlyRoundDays` | 5 | 1 to 27 | Days the SOTM round stays open from the 1st |
+| `sotmMinWinners` | 10 | Whole number 1 to 31 | SOTD winners a month needs before it gets a SOTM round |
 | `yearlyRoundDays` | 10 | 1 to 60 | Days the SOTY round stays open from 1 January |
 | `yearlyAnnounceDate` | `01-20` | `MM-DD` | SOTY announcement date |
 | `resubmitMonths` | 12 | 0 to 60 | Months after its last award before a winner can return as a redesign |
@@ -117,7 +118,7 @@ Sites that do not win stay in the queue and carry over to the next day, mixed wi
 
 ### 3. Open rounds (`openRounds`)
 
-- **Site of the Month.** From `announceTime` on the 1st of each month, a round opens for the previous month. Its candidates are that month's active SOTD winners. It closes `monthlyRoundDays` later and is announced at the close. With the defaults: opens on the 1st, announced on the 6th.
+- **Site of the Month.** From `announceTime` on the 1st of each month, a round opens for the previous month. Its candidates are that month's active SOTD winners. If the month has fewer than `sotmMinWinners` (default 10), the round is not held: it is stored as `announced` with no candidates and a `skippedReason`, logged as `round_decided`, and no email goes out. Otherwise it closes `monthlyRoundDays` later and is announced at the close. With the defaults: opens on the 1st, announced on the 6th.
 - **Site of the Year.** In January, from `announceTime` on 1 January, a round opens for the previous year. Its candidates are that year's active SOTM winners. It closes after `yearlyRoundDays` and is announced on the later of the close and `yearlyAnnounceDate`. With the defaults: closes on the 11th, announced on 20 January.
 
 Candidates are fixed when the round opens. A round with no candidates is created already announced and logged as decided with "No candidates". Each opening is logged as `round_opened`.

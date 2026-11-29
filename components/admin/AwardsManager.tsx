@@ -364,8 +364,8 @@ function Rounds({ data }: { data: Overview }) {
   if (data.rounds.length === 0) {
     return (
       <p className="text-sm text-black/55">
-        No rounds yet. Site of the Month opens on the 1st for last month&apos;s Site of the Day winners; Site of the Year
-        opens on 1 January.
+        No rounds yet. Site of the Month opens on the 1st for last month&apos;s Site of the Day winners, once a month has
+        at least {data.config.sotmMinWinners}; Site of the Year opens on 1 January.
       </p>
     );
   }
@@ -382,11 +382,11 @@ function Rounds({ data }: { data: Overview }) {
                 ? `Votes until ${formatDate(r.closesAt)} · announced ${formatDate(r.announceAt)}`
                 : r.winner
                   ? `Winner: ${r.winner.title}`
-                  : "No winner"}
+                  : (r.skippedReason ?? "No winner")}
             </p>
           </div>
           {r.results.length === 0 ? (
-            <p className="text-sm text-black/55">No candidates.</p>
+            <p className="text-sm text-black/55">{r.skippedReason ? "No round this month." : "No candidates."}</p>
           ) : (
             <ol className="grid gap-2">
               {r.results.map((x, i) => (
@@ -417,6 +417,7 @@ const SETTINGS: { key: string; label: string; hint: string; kind: "number" | "te
   { key: "bscMin", label: "Best Solo Creation from", hint: "Solo makers only. Side award.", kind: "number", step: "0.01" },
   { key: "announceTime", label: "Announce time", hint: "Tbilisi, HH:MM. Daily SOTD, SOTM on the 6th, SOTY on its date.", kind: "text" },
   { key: "monthlyRoundDays", label: "Monthly round days", hint: "From the 1st; announced when it closes.", kind: "number", step: "1" },
+  { key: "sotmMinWinners", label: "Site of the Month needs", hint: "Site of the Day winners in the month. Fewer: no Site of the Month.", kind: "number", step: "1" },
   { key: "yearlyRoundDays", label: "Yearly round days", hint: "From 1 January.", kind: "number", step: "1" },
   { key: "yearlyAnnounceDate", label: "Site of the Year date", hint: "MM-DD, e.g. 01-20 for an awards event.", kind: "text" },
   { key: "resubmitMonths", label: "Months before a winner returns", hint: "As a significant redesign, admin-approved.", kind: "number", step: "1" },

@@ -17,6 +17,8 @@ export type AwardConfig = {
   announceTime: string;
   /** Days the Site of the Month jury round stays open (from the 1st). Announced the day after it closes. */
   monthlyRoundDays: number;
+  /** Site of the Day winners a month needs before it gets a Site of the Month round. Fewer: no SOTM that month. */
+  sotmMinWinners: number;
   /** Days the Site of the Year jury round stays open (from 1 January). */
   yearlyRoundDays: number;
   /** Site of the Year announcement, "MM-DD" in January or later, to match an awards event. */
@@ -34,6 +36,7 @@ export const DEFAULT_CONFIG: AwardConfig = {
   bscMin: 8.2,
   announceTime: "00:00",
   monthlyRoundDays: 5,
+  sotmMinWinners: 10,
   yearlyRoundDays: 10,
   yearlyAnnounceDate: "01-20",
   resubmitMonths: 12,
@@ -66,6 +69,7 @@ export function checkConfig(config: AwardConfig) {
   parseTime(config.announceTime);
   parseTime(config.digestTime);
   int(config.monthlyRoundDays, 1, 27, "Monthly round days");
+  int(config.sotmMinWinners, 1, 31, "Site of the Day winners for a Site of the Month");
   int(config.yearlyRoundDays, 1, 60, "Yearly round days");
   int(config.resubmitMonths, 0, 60, "Months before a winner can return");
   const match = /^(\d{2})-(\d{2})$/.exec(config.yearlyAnnounceDate);

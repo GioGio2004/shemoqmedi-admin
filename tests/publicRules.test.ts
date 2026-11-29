@@ -41,6 +41,7 @@ describe("awards.publicRules", () => {
       bscMin: DEFAULT_CONFIG.bscMin,
       announceTime: DEFAULT_CONFIG.announceTime,
       monthlyRoundDays: DEFAULT_CONFIG.monthlyRoundDays,
+      sotmMinWinners: DEFAULT_CONFIG.sotmMinWinners,
       yearlyRoundDays: DEFAULT_CONFIG.yearlyRoundDays,
       yearlyAnnounceDate: DEFAULT_CONFIG.yearlyAnnounceDate,
       resubmitMonths: DEFAULT_CONFIG.resubmitMonths,

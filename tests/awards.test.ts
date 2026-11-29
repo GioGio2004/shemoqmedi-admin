@@ -391,8 +391,9 @@ const novemberRound = async (env: Env) =>
   (await env.t.run((ctx) => ctx.db.query("rounds").collect())).find((r) => r.kind === "SOTM" && r.period === "2026-11")!;
 
 describe("Site of the Month and Site of the Year", () => {
-  /** SOTD winners in November: a (9), b (8). */
-  async function novemberWinners(env: Env) {
+  /** SOTD winners in November: a (9), b (8). Lowers the SOTM minimum to 2 unless told otherwise. */
+  async function novemberWinners(env: Env, sotmMinWinners: number | null = 2) {
+    if (sotmMinWinners !== null) await env.admin.mutation(api.awards.updateSettings, { sotmMinWinners });
     const a = await site(env);
     const b = await site(env);
     await vote(env, a.slug, 9);
@@ -431,6 +432,29 @@ describe("Site of the Month and Site of the Year", () => {
     expect(sotm).toHaveLength(1);
     expect(sotm[0]).toMatchObject({ listingId: b.id, period: "2026-11", date: "2026-12-06", score: 9 });
     expect((await auditOf(env, "round_decided")).find((e) => e.period === "2026-11")!.details.results).toHaveLength(2);
+  });
+
+  it("is not held when the month has fewer SOTD winners than sotmMinWinners (default 10)", async () => {
+    const env = await setup();
+    await novemberWinners(env, null);
+    set(at("2026-12-01", "00:00"));
+    expect((await tick(env)).opened).toEqual(["SOTM 2026-11"]);
+    expect((await tick(env)).opened).toEqual([]); // decided once, not reopened
+    const round = await novemberRound(env);
+    expect(round).toMatchObject({ status: "announced", candidates: [], skippedReason: "Not held: 2 Site of the Day winners, needs 10." });
+    expect(await env.juror(1).query(api.rounds.open, {})).toEqual([]);
+    set(at("2026-12-06", "00:00"));
+    expect((await tick(env)).announced).toBe(0);
+    expect((await env.t.run((ctx) => ctx.db.query("awards").collect())).filter((x) => x.tier === "SOTM")).toHaveLength(0);
+    expect((await auditOf(env, "round_decided")).find((e) => e.period === "2026-11")!.reason).toBe(round.skippedReason);
+    const overview = await env.admin.query(api.awards.overview, {});
+    expect(overview.rounds[0]).toMatchObject({ skippedReason: round.skippedReason, results: [] });
+  });
+
+  it("sotmMinWinners must be a whole number from 1 to 31", async () => {
+    const env = await setup();
+    await expect(env.admin.mutation(api.awards.updateSettings, { sotmMinWinners: 0 })).rejects.toThrow(/1 to 31/);
+    await expect(env.admin.mutation(api.awards.updateSettings, { sotmMinWinners: 2.5 })).rejects.toThrow(/whole number/);
   });
 
   it("a round needs MIN_VOTES per candidate; no eligible winner means no award", async () => {
