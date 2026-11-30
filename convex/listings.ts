@@ -7,7 +7,7 @@ import { internal } from "./_generated/api";
 import { requireAdmin, requireUser } from "./authHelpers";
 import { award, creatorTier, listingStatus, pillars, region, withdrawableStatus } from "./schema";
 import { claimLinkStatus, linkStatus } from "./lib/claimLinkRows";
-import { LIMITS, isTechnology } from "./lib/taxonomy";
+import { DAY_MS, LIMITS, isTechnology } from "./lib/taxonomy";
 import { normalizePillars, readPillars } from "./lib/scoring";
 import { batchVotingEnds, weekOf } from "./lib/time";
 import { getConfig } from "./lib/config";
@@ -44,6 +44,7 @@ import {
 } from "./lib/listingHelpers";
 import { awardPaths, listingPaths, scheduleIndexNow } from "./seo";
 import { pushAdmins } from "./push";
+import { queueSafetyCheck } from "./safety";
 import { adminUrl } from "../lib/hosts";
 import { rateLimit } from "./lib/rateLimit";
 
@@ -323,6 +324,7 @@ export const submit = mutation({
       updatedAt: now,
     });
     if (quick.own) await completeSubmission(ctx, quick.own, id, user, now);
+    await queueSafetyCheck(ctx, url, "listing", { freshMs: DAY_MS });
     await pushAdmins(ctx, {
       title: quick.own ? "Submission completed by its creator" : "New submission",
       body: `${title} by ${creditName}`,

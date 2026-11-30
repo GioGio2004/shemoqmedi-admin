@@ -36,6 +36,7 @@ import { limitKey } from "./lib/rateLimit";
 import { tbilisiDay } from "./lib/time";
 import { LIMITS } from "./lib/taxonomy";
 import { pushAdmins } from "./push";
+import { queueSafetyCheck } from "./safety";
 import { deliver } from "./emails";
 import { siteUrl } from "./seo";
 import { adminUrl } from "../lib/hosts";
@@ -231,6 +232,8 @@ export const submit = mutation({
     if (recent.length === 0) {
       await ctx.scheduler.runAfter(0, internal.quickSubmit.confirm, { id, secret: emailSecret });
     }
+    // Checked before anyone on the team opens the link (convex/safety.ts).
+    await queueSafetyCheck(ctx, url, "submission", { freshMs: DAY });
     await pushAdmins(ctx, {
       title: linked ? "New site submitted" : "New guest submission",
       body: `${name} · ${url.replace(/^https?:\/\//, "")}`,

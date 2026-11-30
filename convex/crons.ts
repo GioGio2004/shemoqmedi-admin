@@ -13,6 +13,10 @@ crons.interval("jury digest", { minutes: 30 }, internal.digest.run, {});
 // Jurors: sites closing within 24 h they haven't scored. Admins: sites closing short of jury votes.
 crons.interval("voting reminders", { hours: 1 }, internal.votingEmails.remind, {});
 
+// Sunday 04:00 Tbilisi: safety re-check of every open submission and listed
+// site (safety.ts), one at a time; admins get a push if one turns dangerous.
+crons.weekly("safety: weekly re-check", { dayOfWeek: "sunday", hourUTC: 0, minuteUTC: 0 }, internal.safety.weekly, {});
+
 // The social desk (social.ts). Times are UTC; Tbilisi is UTC+4.
 // Sites that just went public get a "new listing" post (idempotent).
 crons.interval("social: new listings", { minutes: 30 }, internal.social.queueNewListings, {});

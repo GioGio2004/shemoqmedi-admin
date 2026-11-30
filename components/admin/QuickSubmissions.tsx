@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatDate } from "@/lib/storefront";
 import { showError } from "./Alerts";
-import { shortUrl } from "./format";
+import { SafeSiteLink, SafetyCheck } from "./SafetyCheck";
 
 type Status = "received" | "preparing" | "listed" | "rejected";
 
@@ -178,11 +178,10 @@ export function QuickSubmissions({ status }: { status: Status }) {
                   </span>
                 </div>
                 <p className="text-sm">
-                  <a href={r.url} target="_blank" rel="noopener noreferrer" className="admin-text-link">
-                    {shortUrl(r.url)}
-                  </a>
+                  <SafeSiteLink url={r.url} />
                   <span className="opacity-60"> · {r.email}</span>
                 </p>
+                {(r.status === "received" || r.status === "preparing") && <SafetyCheck url={r.url} compact />}
                 <p className="flex flex-wrap items-center gap-2 text-xs">
                   {r.linked ? (
                     <span className="rounded-full border border-black px-2.5 py-1 font-semibold">

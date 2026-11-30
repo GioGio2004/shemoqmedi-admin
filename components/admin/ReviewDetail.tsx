@@ -16,6 +16,7 @@ import { AgentPanel } from "./AgentDesk";
 import { LifecyclePanel } from "./LifecyclePanel";
 import { IntegrityPanel } from "./IntegrityPanel";
 import { AuditPanel } from "./AuditPanel";
+import { SafetyCheck } from "./SafetyCheck";
 import { BadgeKit } from "./BadgeKit";
 import { ClaimLink } from "./ClaimLink";
 import { ListingOwnerPanel } from "./OwnerPicker";
@@ -25,6 +26,7 @@ import { SOURCE_LABEL, safeHref, storefrontCreatorUrl } from "./format";
 export function ReviewDetail({ id }: { id: Id<"listings"> }) {
   const router = useRouter();
   const listing = useQuery(api.listings.reviewDetail, { id });
+  const safety = useQuery(api.safety.forUrl, listing ? { url: listing.url } : "skip");
   const remove = useMutation(api.listings.remove);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -47,7 +49,8 @@ export function ReviewDetail({ id }: { id: Id<"listings"> }) {
   const status = listing.status;
   const isPublic = status === "in_voting" || status === "awarded" || status === "archived";
   const creditHref = safeHref(listing.creditUrl);
-  const liveHref = safeHref(listing.url);
+  // Not linked while the safety check flags the site as dangerous (SafetyCheck.tsx).
+  const liveHref = safety?.verdict === "danger" ? null : safeHref(listing.url);
 
   async function onDelete() {
     if (deleting || !listing) return;
@@ -121,6 +124,8 @@ export function ReviewDetail({ id }: { id: Id<"listings"> }) {
           />
 
           <IntegrityPanel listingId={listing.id} byTeam={listing.byTeam} title={listing.title} />
+
+          <SafetyCheck url={listing.url} />
 
           <AuditPanel listingId={listing.id} url={listing.url} />
 

@@ -14,6 +14,7 @@ import { normalizePillars, type Pillars } from "./lib/scoring";
 import { batchVotingEnds, tbilisiDay, tbilisiMonth, tbilisiYear, weekOf } from "./lib/time";
 import { checkDomain, domainKey, listingsOnDomain } from "./lib/domains";
 import { getConfig } from "./lib/config";
+import { queueSafetyCheck } from "./safety";
 import { audit, grantAward, syncListingAwards } from "./lib/awards";
 import {
   EMPTY_SCORES,
@@ -233,6 +234,8 @@ export const createListing = mutation({
       const brief = await ctx.db.get(args.briefId);
       if (brief && !brief.listingId) await ctx.db.patch(brief._id, { listingId: id, updatedAt: now });
     }
+    // Usually checked already as a submission; a check younger than a week is kept.
+    await queueSafetyCheck(ctx, url, "listing", { freshMs: 7 * DAY_MS });
     if (args.status !== "pending") {
       await scheduleIndexNow(ctx, [
         ...(await listingPaths(ctx, { slug, creatorId })),

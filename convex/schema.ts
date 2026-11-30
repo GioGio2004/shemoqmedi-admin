@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mediaDesign } from "./lib/design";
 import { captionWord, reelDraftStatus, reelRecipe } from "./lib/reel";
+import { safetyReason, safetyResult, safetyVerdict } from "./lib/safety";
 
 /**
  * Listing lifecycle:
@@ -1058,6 +1059,29 @@ export default defineSchema({
     mobile: v.optional(auditReport),
     desktop: v.optional(auditReport),
   }).index("by_listing", ["listingId"]),
+
+  // Safety check of a website (convex/safety.ts, lib/safety.ts): blocklists,
+  // domain age, the page read as text and rendered by Google. One row per
+  // website (lib/domains.ts domainKey), shared by its submission and listing.
+  safetyChecks: defineTable({
+    key: v.string(),
+    url: v.string(), // the address last checked
+    status: v.union(v.literal("running"), v.literal("done"), v.literal("error")),
+    trigger: v.union(v.literal("submission"), v.literal("listing"), v.literal("weekly"), v.literal("manual")),
+    requestedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    error: v.optional(v.string()),
+    verdict: v.optional(safetyVerdict),
+    previousVerdict: v.optional(safetyVerdict),
+    reasons: v.optional(v.array(safetyReason)),
+    finalUrl: v.optional(v.string()),
+    pageTitle: v.optional(v.string()),
+    registeredAt: v.optional(v.number()),
+    lists: v.optional(safetyResult.fields.lists),
+    hosts: v.optional(v.array(v.string())),
+    rendered: v.optional(v.boolean()),
+    screenshot: v.optional(v.string()), // data:image/… under 200 KB
+  }).index("by_key", ["key"]),
 
   // Website submissions from the site's 30-second form (convex/quickSubmit.ts):
   // name, link and contact email, saved permanently whether or not the person
