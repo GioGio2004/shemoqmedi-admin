@@ -859,6 +859,7 @@ const featuredOption = v.object({
   awards: v.array(award),
   coverUrl: v.union(v.string(), v.null()),
   featuredRank: v.union(v.number(), v.null()),
+  showcaseRank: v.union(v.number(), v.null()),
   publishedAt: v.number(),
 });
 
@@ -882,6 +883,7 @@ export const featuredOptions = query({
         awards: l.awards,
         coverUrl: await mediaUrl(ctx, l.coverId),
         featuredRank: l.featuredRank ?? null,
+        showcaseRank: l.showcaseRank ?? null,
         publishedAt: l.publishedAt ?? l.createdAt,
       })),
     );
@@ -889,6 +891,34 @@ export const featuredOptions = query({
       (a, b) =>
         (a.featuredRank ?? Infinity) - (b.featuredRank ?? Infinity) || b.publishedAt - a.publishedAt,
     );
+  },
+});
+
+/**
+ * Admin: the two big cards right under the home page header, left then
+ * right. An empty list (or one site) leaves the rest to the automatic choice
+ * (today's Site of the Day, the latest Best Solo Creation, the day's pick).
+ */
+export const setShowcase = mutation({
+  args: { ids: v.array(v.id("listings")) },
+  returns: v.null(),
+  handler: async (ctx, { ids }) => {
+    await requireAdmin(ctx);
+    if (new Set(ids).size !== ids.length) fail("A site is in the list twice.");
+    if (ids.length > 2) fail("Two sites fit under the header.");
+    for (const id of ids) {
+      const listing = await ctx.db.get(id);
+      if (!listing) fail("One of these sites no longer exists. Reload and try again.");
+      if (!isPublicStatus(listing.status)) fail(`“${listing.title}” is not live yet, so it can't be shown.`);
+      if (!(await mediaUrl(ctx, listing.coverId))) fail(`“${listing.title}” has no cover screenshot.`);
+    }
+    // Not a content change: updatedAt (sitemap lastmod) stays as it is.
+    for (const listing of await ctx.db.query("listings").take(1000)) {
+      const rank = ids.indexOf(listing._id);
+      const next = rank === -1 ? undefined : rank + 1;
+      if (listing.showcaseRank !== next) await ctx.db.patch(listing._id, { showcaseRank: next });
+    }
+    return null;
   },
 });
 

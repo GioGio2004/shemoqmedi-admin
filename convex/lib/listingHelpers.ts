@@ -514,6 +514,7 @@ export const publicListing = v.object({
   isStartup: v.boolean(),
   isDoFollow: v.boolean(), // false: outbound links get rel="nofollow"
   featuredRank: v.union(v.number(), v.null()), // home header position (1 = first); null: not featured
+  showcaseRank: v.union(v.number(), v.null()), // the two cards under the home header (1 = left); null: automatic
   coverUrl: v.union(v.string(), v.null()),
   galleryUrls: v.array(v.string()),
   videoUrl: v.union(v.string(), v.null()),
@@ -593,6 +594,7 @@ export async function toPublic(ctx: QueryCtx, listing: Doc<"listings">) {
     isStartup: listing.isStartup ?? false,
     isDoFollow: isDoFollow(listing),
     featuredRank: listing.featuredRank ?? null,
+    showcaseRank: listing.showcaseRank ?? null,
     ...(await mediaUrls(ctx, listing)),
   };
 }

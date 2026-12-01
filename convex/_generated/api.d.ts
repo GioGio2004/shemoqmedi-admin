@@ -46,6 +46,7 @@ import type * as lib_mcpAudit from "../lib/mcpAudit.js";
 import type * as lib_mcpAuth from "../lib/mcpAuth.js";
 import type * as lib_media from "../lib/media.js";
 import type * as lib_mediaEntry from "../lib/mediaEntry.js";
+import type * as lib_mockup from "../lib/mockup.js";
 import type * as lib_publicRules from "../lib/publicRules.js";
 import type * as lib_push from "../lib/push.js";
 import type * as lib_quickSubmissions from "../lib/quickSubmissions.js";
@@ -134,6 +135,7 @@ declare const fullApi: ApiFromModules<{
   "lib/mcpAuth": typeof lib_mcpAuth;
   "lib/media": typeof lib_media;
   "lib/mediaEntry": typeof lib_mediaEntry;
+  "lib/mockup": typeof lib_mockup;
   "lib/publicRules": typeof lib_publicRules;
   "lib/push": typeof lib_push;
   "lib/quickSubmissions": typeof lib_quickSubmissions;

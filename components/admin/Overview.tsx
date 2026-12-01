@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { LegacyMediaMigrator } from "./LegacyMediaMigrator";
+import { ListingSearch } from "./ListingSearch";
 
 type Card = {
   href: string;
@@ -115,6 +116,8 @@ export function Overview() {
           then close with their final score and awards.
         </p>
       </div>
+
+      <ListingSearch />
 
       <div className="workspace-modules workspace-modules-3">
         {cards.map((card) => (

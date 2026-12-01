@@ -625,6 +625,8 @@ export const deleteOrphanStorage = internalMutation({
     for (const l of await ctx.db.query("listings").take(1000)) {
       for (const id of [l.coverId, ...(l.galleryIds ?? []), ...(l.videoId ? [l.videoId] : [])]) used.add(id);
     }
+    // Originals kept behind mockup covers (Cover tool) are still in use.
+    for (const m of await ctx.db.query("media").take(5000)) if (m.mockupOf) used.add(m.mockupOf);
     let deleted = 0;
     let stillUsed = 0;
     for (const file of await ctx.db.system.query("_storage").take(2000)) {

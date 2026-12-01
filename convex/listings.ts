@@ -1,6 +1,7 @@
 import { hasJuryEvaluations } from "./jury";
 import { ConvexError, v } from "convex/values";
-import { deleteMedia, mediaUrl, vMediaId } from "./lib/media";
+import { deleteMedia, mediaRow, mediaUrl, mockupInfo, vMediaId } from "./lib/media";
+import { vMockup } from "./lib/mockup";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -466,6 +467,12 @@ export const restore = mutation({
 // Admin review
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** A mockup's original and how it was made (Cover tool), or null for a plain screenshot. */
+const mockupInfoShape = v.union(
+  v.object({ sourceId: vMediaId, sourceUrl: v.union(v.string(), v.null()), settings: vMockup }),
+  v.null(),
+);
+
 const reviewListing = v.object({
   id: v.id("listings"),
   slug: v.string(),
@@ -534,8 +541,11 @@ const reviewListing = v.object({
   createdAt: v.number(),
   coverUrl: v.union(v.string(), v.null()),
   galleryUrls: v.array(v.string()),
+  /** The cover's id, and its original + settings when it is a mockup (Cover tool). */
+  coverId: vMediaId,
+  coverMockup: mockupInfoShape,
   /** Extra screenshots with their ids, in order (for the admin media panel). */
-  gallery: v.array(v.object({ id: vMediaId, url: v.union(v.string(), v.null()) })),
+  gallery: v.array(v.object({ id: vMediaId, url: v.union(v.string(), v.null()), mockup: mockupInfoShape })),
   videoUrl: v.union(v.string(), v.null()),
   /** Who sent the submission in (older submissions: their owner). */
   submitter: v.union(v.object({ name: v.string(), email: v.string() }), v.null()),
@@ -611,14 +621,60 @@ async function toReview(ctx: Parameters<typeof mediaUrls>[0], listing: Doc<"list
     claimLink: listing.isClaimed ? null : await linkStatus(ctx, { kind: "listing", id: listing._id }, listing),
     createdAt: listing.createdAt,
     ...(await mediaUrls(ctx, listing)),
+    coverId: listing.coverId,
+    coverMockup: await mockupInfo(ctx, listing.coverId),
     gallery: await Promise.all(
-      (listing.galleryIds ?? []).map(async (id) => ({ id, url: await mediaUrl(ctx, id) })),
+      (listing.galleryIds ?? []).map(async (id) => ({
+        id,
+        url: await mediaUrl(ctx, id),
+        mockup: await mockupInfo(ctx, id),
+      })),
     ),
     submitter: submitter ? { name: submitter.name, email: submitter.email } : null,
     owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null,
     canGrantOwnership: listing.submittedBy !== undefined && listing.ownerId === undefined,
   };
 }
+
+/**
+ * Admin Control room: every listing in any status, as light rows for the
+ * "All websites" search (components/admin/ListingSearch.tsx), most recently
+ * changed first. Searching happens in the browser.
+ */
+export const adminDirectory = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      id: v.id("listings"),
+      slug: v.string(),
+      title: v.string(),
+      creditName: v.string(),
+      url: v.string(),
+      status: listingStatus,
+      awards: v.array(award),
+      coverUrl: v.union(v.string(), v.null()),
+      updatedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const rows = await ctx.db.query("listings").order("desc").take(2000);
+    const out = await Promise.all(
+      rows.map(async (l) => ({
+        id: l._id,
+        slug: l.slug,
+        title: l.title,
+        creditName: l.creditName,
+        url: l.url,
+        status: l.status,
+        awards: l.awards,
+        coverUrl: await mediaUrl(ctx, l.coverId),
+        updatedAt: l.updatedAt,
+      })),
+    );
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+});
 
 export const reviewCounts = query({
   args: {},
@@ -934,6 +990,83 @@ export const setGalleryOrder = mutation({
       galleryIds.every((g) => current.includes(g));
     if (!same) fail("The screenshots changed. Reload and try again.");
     await ctx.db.patch(id, { galleryIds, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * Admin Cover tool: put a mockup (made in the browser from one of this
+ * listing's screenshots, then uploaded) in that screenshot's place. The
+ * original is kept on the mockup so it can be edited again or put back;
+ * re-editing a mockup replaces the old mockup, never the original.
+ */
+export const applyMockup = mutation({
+  args: { id: v.id("listings"), target: vMediaId, composite: v.id("media"), mockup: vMockup },
+  returns: v.null(),
+  handler: async (ctx, { id, target, composite, mockup }) => {
+    const admin = await requireAdmin(ctx);
+    const listing = await ctx.db.get(id);
+    if (!listing) fail("Listing not found.");
+    const gallery = listing.galleryIds ?? [];
+    const isCover = listing.coverId === target;
+    if (!isCover && !gallery.includes(target)) fail("That screenshot is not on this listing.");
+    if (composite === target) fail("The mockup is the same file as the screenshot.");
+    await assertMedia(ctx, composite, "Mockup", "image", admin);
+    const previous = await mediaRow(ctx, target);
+    const original = previous?.mockupOf ?? target;
+    await ctx.db.patch(composite, { mockupOf: original, mockup });
+    await ctx.db.patch(
+      id,
+      isCover
+        ? { coverId: composite, updatedAt: Date.now() }
+        : { galleryIds: gallery.map((g) => (g === target ? composite : g)), updatedAt: Date.now() },
+    );
+    // An older mockup goes; the original stays because the new mockup points at it.
+    if (target !== original) await deleteMedia(ctx, target, admin);
+    return null;
+  },
+});
+
+/** Admin Cover tool: put the original screenshot back and delete the mockup. */
+export const revertMockup = mutation({
+  args: { id: v.id("listings"), target: vMediaId },
+  returns: v.null(),
+  handler: async (ctx, { id, target }) => {
+    const admin = await requireAdmin(ctx);
+    const listing = await ctx.db.get(id);
+    if (!listing) fail("Listing not found.");
+    const gallery = listing.galleryIds ?? [];
+    const isCover = listing.coverId === target;
+    if (!isCover && !gallery.includes(target)) fail("That image is not on this listing.");
+    const row = await mediaRow(ctx, target);
+    if (!row?.mockupOf) fail("That image is not a mockup.");
+    const original = row.mockupOf;
+    await ctx.db.patch(
+      id,
+      isCover
+        ? { coverId: original, updatedAt: Date.now() }
+        : { galleryIds: gallery.map((g) => (g === target ? original : g)), updatedAt: Date.now() },
+    );
+    await deleteMedia(ctx, target, admin);
+    return null;
+  },
+});
+
+/**
+ * Admin Cover tool, new listings: a mockup made in the create form is
+ * uploaded together with its original screenshot; this records which
+ * original (and how it was made) on the mockup, so it can be edited or put
+ * back later. createListing then takes the mockup as the cover or screenshot.
+ */
+export const linkMockup = mutation({
+  args: { composite: v.id("media"), original: v.id("media"), mockup: vMockup },
+  returns: v.null(),
+  handler: async (ctx, { composite, original, mockup }) => {
+    const admin = await requireAdmin(ctx);
+    if (composite === original) fail("The mockup is the same file as the screenshot.");
+    await assertMedia(ctx, composite, "Mockup", "image", admin);
+    await assertMedia(ctx, original, "Original screenshot", "image", admin);
+    await ctx.db.patch(composite, { mockupOf: original, mockup });
     return null;
   },
 });

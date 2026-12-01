@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mediaDesign } from "./lib/design";
+import { vMockup } from "./lib/mockup";
 import { captionWord, reelDraftStatus, reelRecipe } from "./lib/reel";
 import { safetyReason, safetyResult, safetyVerdict } from "./lib/safety";
 
@@ -350,6 +351,11 @@ export default defineSchema({
     durationSec: v.optional(v.number()),
     // Social graphics: what it was rendered from (convex/lib/design.ts), so a post's graphic can be edited and rendered again.
     design: v.optional(mediaDesign),
+    // Mockup covers (admin Cover tool): the original screenshot this image was
+    // made from, and how, so it can be edited again or put back. The original
+    // stays stored while a mockup points at it (lib/media.ts deleteMediaMany).
+    mockupOf: v.optional(mediaId),
+    mockup: v.optional(vMockup),
     uploadedBy: v.optional(v.id("users")), // empty for server-side uploads (importer, migration)
     invalid: v.optional(v.boolean()), // failed the server-side check; not shown
     createdAt: v.number(),
@@ -357,7 +363,8 @@ export default defineSchema({
     .index("by_fileId", ["fileId"])
     // Sizes (and video lengths) by URL, for Instagram's aspect-ratio rule and stories (social.withSizes).
     .index("by_url", ["url"])
-    .index("by_uploadedBy", ["uploadedBy"]),
+    .index("by_uploadedBy", ["uploadedBy"])
+    .index("by_mockupOf", ["mockupOf"]),
 
   // Created and kept in sync by the Clerk webhook (http.ts → users.upsertFromClerk).
   users: defineTable({
@@ -514,6 +521,9 @@ export default defineSchema({
     // Position in the home page's featured header (1 = first), chosen by an
     // admin on /featured. Absent: not featured.
     featuredRank: v.optional(v.number()),
+    // Place in the two big cards right under the home header (1 = left,
+    // 2 = right), chosen on /featured. Absent: those cards pick automatically.
+    showcaseRank: v.optional(v.number()),
 
     // Status "withdrawn": the status it had when the owner withdrew it (restore
     // returns it there) and when.

@@ -29,6 +29,20 @@ function Thumb({ src }: { src: string | null }) {
 export function FeaturedManager() {
   const options = useQuery(api.admin.featuredOptions, {});
   const save = useMutation(api.admin.setFeatured);
+  const saveShowcase = useMutation(api.admin.setShowcase);
+
+  // The two big cards right under the header (left, right): their own draft and save.
+  const savedShowcase = useMemo(
+    () =>
+      (options ?? [])
+        .filter((o) => o.showcaseRank !== null)
+        .sort((a, b) => (a.showcaseRank ?? 0) - (b.showcaseRank ?? 0))
+        .map((o) => o.id),
+    [options],
+  );
+  const [showcaseDraft, setShowcaseDraft] = useState<Id<"listings">[] | null>(null);
+  const showcase = showcaseDraft ?? savedShowcase;
+  const showcaseDirty = showcaseDraft !== null && showcaseDraft.join() !== savedShowcase.join();
 
   const saved = useMemo(
     () => (options ?? []).filter((o) => o.featuredRank !== null).map((o) => o.id),
@@ -54,6 +68,46 @@ export function FeaturedManager() {
     const next = [...list];
     [next[i], next[i + by]] = [next[i + by], next[i]];
     edit(next);
+  };
+
+  function toggleShowcase(id: Id<"listings">) {
+    setShowcaseDraft(showcase.includes(id) ? showcase.filter((x) => x !== id) : [...showcase, id].slice(0, 2));
+  }
+
+  async function onSaveShowcase() {
+    if (busy || !showcaseDirty || !showcaseDraft) return;
+    setBusy(true);
+    try {
+      await saveShowcase({ ids: showcaseDraft });
+      setShowcaseDraft(null);
+      showAlert(
+        showcaseDraft.length === 2
+          ? "Cards saved. The home page shows them within a minute."
+          : "Saved. The empty card is picked automatically; the home page updates within a minute.",
+        "success",
+      );
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** "Under header" on a site row: put it in (or take it out of) the two cards. */
+  const ShowcaseToggle = ({ o }: { o: Option }) => {
+    const on = showcase.includes(o.id);
+    return (
+      <button
+        type="button"
+        className="admin-toggle"
+        aria-pressed={on}
+        disabled={busy || (!on && (showcase.length >= 2 || !o.coverUrl))}
+        title={o.coverUrl ? undefined : "Add a cover screenshot first"}
+        onClick={() => toggleShowcase(o.id)}
+      >
+        {on ? "Under header ✓" : "Under header"}
+      </button>
+    );
   };
 
   async function onSave() {
@@ -91,6 +145,63 @@ export function FeaturedManager() {
         </a>
       </div>
 
+      {options !== undefined && (
+        <section className="admin-panel mb-8 grid gap-5" aria-labelledby="showcase-title">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <h2 id="showcase-title" className="text-2xl font-semibold">
+                Under the header
+              </h2>
+              <p className="mt-1 max-w-[60ch] text-sm leading-relaxed text-black/55">
+                The two big cards right below the home page header. Pick them with &ldquo;Under header&rdquo; on any
+                site below. An empty card is picked automatically: today&apos;s Site of the Day, the latest Best Solo
+                Creation, or the day&apos;s featured site.
+              </p>
+            </div>
+            <p className="admin-mono text-sm">{showcase.length} / 2</p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {[0, 1].map((slot) => {
+              const o = showcase[slot] ? byId.get(showcase[slot]) : undefined;
+              return (
+                <div key={slot} className="flex items-center gap-3 rounded-2xl border border-black/10 p-2 pr-3">
+                  <span className="admin-eyebrow w-12 shrink-0 text-center">{slot === 0 ? "Left" : "Right"}</span>
+                  {o ? (
+                    <>
+                      <Thumb src={o.coverUrl} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{o.title}</p>
+                        <p className="truncate text-xs text-black/55">{o.creditName}</p>
+                      </div>
+                      <button type="button" className="admin-toggle" disabled={busy} onClick={() => toggleShowcase(o.id)}>
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <p className="py-3 text-sm text-black/55">Automatic</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="admin-button" disabled={!showcaseDirty || busy} onClick={onSaveShowcase}>
+              {busy ? "Saving…" : "Save cards"}
+            </button>
+            {showcase.length === 2 && (
+              <button type="button" className="admin-text-link" disabled={busy} onClick={() => setShowcaseDraft([showcase[1], showcase[0]])}>
+                Swap left and right
+              </button>
+            )}
+            {showcaseDirty && (
+              <button type="button" className="admin-text-link" disabled={busy} onClick={() => setShowcaseDraft(null)}>
+                Undo changes
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {options === undefined ? (
         <p className="admin-eyebrow">Loading…</p>
       ) : (
@@ -126,7 +237,8 @@ export function FeaturedManager() {
                       </a>
                       <p className="truncate text-xs text-black/55">{o.creditName}</p>
                     </div>
-                    <div className="flex shrink-0 gap-1">
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      <ShowcaseToggle o={o} />
                       <button
                         type="button"
                         className="admin-toggle"
@@ -200,15 +312,18 @@ export function FeaturedManager() {
                         {o.awards.length > 0 && ` · ${o.awards.join(", ")}`}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      className="admin-toggle"
-                      disabled={busy || full || !o.coverUrl}
-                      title={o.coverUrl ? undefined : "Add a cover screenshot first"}
-                      onClick={() => edit([...list, o.id])}
-                    >
-                      Add
-                    </button>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      <ShowcaseToggle o={o} />
+                      <button
+                        type="button"
+                        className="admin-toggle"
+                        disabled={busy || full || !o.coverUrl}
+                        title={o.coverUrl ? undefined : "Add a cover screenshot first"}
+                        onClick={() => edit([...list, o.id])}
+                      >
+                        Add to header
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

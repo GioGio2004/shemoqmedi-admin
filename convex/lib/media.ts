@@ -97,6 +97,9 @@ export async function mediaStillUsed(ctx: QueryCtx, ids: MediaId[]): Promise<Set
 export async function deleteMediaMany(ctx: MutationCtx, ids: MediaId[], by: MediaActor) {
   const unique = [...new Set(ids)];
   const used = await mediaStillUsed(ctx, unique);
+  // Originals of deleted mockups (Cover tool): they go too, unless another
+  // mockup or a listing still uses them.
+  const originals: MediaId[] = [];
   for (const id of unique) {
     if (used.has(id)) continue;
     const mediaId = ctx.db.normalizeId("media", id);
@@ -107,11 +110,31 @@ export async function deleteMediaMany(ctx: MutationCtx, ids: MediaId[], by: Medi
       await ctx.db.delete(mediaId);
       if (row.store === "r2") await ctx.scheduler.runAfter(0, internal.media.deleteR2, { keys: [row.fileId] });
       else await ctx.scheduler.runAfter(0, internal.media.deleteRemote, { fileIds: [row.fileId] });
+      if (row.mockupOf) originals.push(row.mockupOf);
       continue;
     }
     const storageId = ctx.db.system.normalizeId("_storage", id);
     if (storageId) await ctx.storage.delete(storageId);
   }
+  const orphans: MediaId[] = [];
+  for (const id of new Set(originals)) {
+    const stillMocked = await ctx.db
+      .query("media")
+      .withIndex("by_mockupOf", (q) => q.eq("mockupOf", id))
+      .first();
+    if (!stillMocked) orphans.push(id);
+  }
+  if (orphans.length) await deleteMediaMany(ctx, orphans, by);
+}
+
+/**
+ * A mockup's original and settings (Cover tool), or null when the image is a
+ * plain screenshot.
+ */
+export async function mockupInfo(ctx: QueryCtx, id: MediaId) {
+  const row = await mediaRow(ctx, id);
+  if (!row?.mockupOf || !row.mockup) return null;
+  return { sourceId: row.mockupOf, sourceUrl: await mediaUrl(ctx, row.mockupOf), settings: row.mockup };
 }
 
 /** Delete one screenshot or video (see deleteMediaMany for what is kept). */

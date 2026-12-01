@@ -24,7 +24,8 @@ import {
   type RegionSlug,
   type TechnologyName,
 } from "@/convex/lib/taxonomy";
-import { MediaPicker, MultiImagePicker, VideoQualityPicker, useMediaUpload, useVideoQuality } from "./MediaUpload";
+import { MediaPicker, VideoQualityPicker, useMediaUpload, useVideoQuality } from "./MediaUpload";
+import { PhotoStudio, type Photo } from "./PhotoStudio";
 import { score } from "./format";
 import { OwnerSearch, type OwnerRef } from "./OwnerPicker";
 import { Select } from "./Select";
@@ -70,6 +71,18 @@ export function ListingCreateForm() {
   // Files already uploaded in this session, so a retry after a failed save
   // does not upload the same screenshot twice.
   const uploaded = useRef(new Map<File, Id<"media">>());
+  const linkMockup = useMutation(api.listings.linkMockup);
+  // Screenshots (Add photos panel): the first is the cover; each may carry a mockup.
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photosOpen, setPhotosOpen] = useState(false);
+  /** Uploads a screenshot; with a mockup, uploads both and returns the mockup (it remembers its original). */
+  async function place(photo: Photo, label: string) {
+    const original = await upload(photo.file, label);
+    if (!photo.mockup) return original;
+    const composite = await upload(photo.mockup.file, `${label}-mockup`);
+    await linkMockup({ composite, original, mockup: photo.mockup.settings });
+    return composite;
+  }
   async function upload(file: File, label: string) {
     const known = uploaded.current.get(file);
     if (known) return known;
@@ -128,9 +141,6 @@ export function ListingCreateForm() {
     setUrl(fromQuick.url);
   }
 
-  const [cover, setCover] = useState<MediaState>(NO_MEDIA);
-  const [extras, setExtras] = useState<File[]>([]);
-  const [extrasError, setExtrasError] = useState<string | null>(null);
   const [video, setVideo] = useState<MediaState>(NO_MEDIA);
 
   const [status, setStatus] = useState<CreateStatus>("pending");
@@ -177,11 +187,11 @@ export function ListingCreateForm() {
     if (!url.trim()) return "Add the live URL.";
     if (categories.length === 0) return "Choose at least one category.";
     if (!creditName.trim()) return "Add who made the site.";
-    if (!cover.file) return "Add the cover screenshot.";
+    if (!photos.length) return "Add at least one screenshot (the first is the cover).";
     if (jurorId && jurors && !jurors.some((j) => j.id === jurorId)) {
       return "That juror no longer exists. Pick another one or None.";
     }
-    const fileError = cover.error ?? video.error;
+    const fileError = video.error;
     if (fileError) return fileError;
     if (status === "in_voting") {
       const ends = fromLocalInput(votingEnds);
@@ -213,9 +223,9 @@ export function ListingCreateForm() {
     try {
       setPhase("uploading");
       setProgress(null);
-      const coverId = await upload(cover.file as File, "cover");
+      const coverId = await place(photos[0], "cover");
       const galleryIds: Id<"media">[] = [];
-      for (const [i, file] of extras.entries()) galleryIds.push(await upload(file, `screenshot-${i + 2}`));
+      for (const [i, photo] of photos.slice(1).entries()) galleryIds.push(await place(photo, `screenshot-${i + 2}`));
       let videoId: Id<"media"> | undefined;
       if (video.file) videoId = await upload(video.file, "preview");
 
@@ -687,32 +697,31 @@ export function ListingCreateForm() {
           {/* Right: media */}
           <section className="admin-panel grid min-w-0 gap-8" aria-labelledby="media-heading">
             <p id="media-heading" className="admin-eyebrow">Media</p>
-            <div className="grid gap-2">
-              <MediaPicker
-                id="cover"
-                label="Screenshot 1 · cover"
-                hint="1920×1080 (16:9), or a full-page screenshot that scrolls in the home slider. PNG/JPG/WebP up to 20 MB, saved as WebP"
-                kind="image"
-                aspect="16 / 9"
-                file={cover.file}
-                onChange={(file, err) => setCover({ file, error: err })}
-              />
-              {cover.error && <p role="alert" className="text-xs font-medium">{cover.error}</p>}
-            </div>
-
-            <div className="grid gap-2">
-              <MultiImagePicker
-                id="extras"
-                label="More screenshots (optional)"
-                hint={`Up to ${LIMITS.gallery} more, shown after the cover. 16:9 works best. PNG/JPG/WebP up to 20 MB each, saved as WebP`}
-                files={extras}
-                max={LIMITS.gallery}
-                onChange={(files, err) => {
-                  setExtras(files);
-                  setExtrasError(err);
-                }}
-              />
-              {extrasError && <p role="alert" className="text-xs font-medium">{extrasError}</p>}
+            <div className="grid gap-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="admin-eyebrow">
+                  Screenshots · {photos.length}/{LIMITS.gallery + 1}
+                </p>
+                <span className="text-xs text-black/55">The first is the cover</span>
+              </div>
+              {photos.length > 0 && (
+                <ul className="grid grid-cols-2 gap-2">
+                  {photos.map((p, i) => (
+                    <li key={p.key} className="relative overflow-hidden rounded-xl border border-[var(--line)]" style={{ aspectRatio: "16 / 9" }}>
+                      <img src={p.mockup?.preview ?? p.url} alt={`Screenshot ${i + 1}`} className="absolute inset-0 size-full object-cover object-top" />
+                      <span className="absolute top-1.5 left-1.5 rounded-full bg-white px-2 py-0.5 text-[10px]">{i === 0 ? "Cover" : i + 1}</span>
+                      {p.mockup && <span className="absolute top-1.5 right-1.5 rounded-full bg-black px-2 py-0.5 text-[10px] text-white">Mockup</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="admin-button admin-button-secondary" disabled={busy} onClick={() => setPhotosOpen(true)}>
+                {photos.length ? "Edit photos" : "Add photos"}
+              </button>
+              <p className="text-xs text-black/55">
+                Add every screenshot here, order them, and put each in a mockup scene or keep it as it is. PNG/JPG/WebP up to
+                20 MB each, saved as WebP.
+              </p>
             </div>
 
             <div className="grid gap-2">
@@ -749,6 +758,9 @@ export function ListingCreateForm() {
           )}
         </div>
       </form>
+      {photosOpen && (
+        <PhotoStudio initial={photos} max={LIMITS.gallery + 1} onDone={setPhotos} onClose={() => setPhotosOpen(false)} />
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { LIMITS } from "@/convex/lib/taxonomy";
 import { MediaPicker, MultiImagePicker, VideoQualityPicker, useMediaUpload, useVideoQuality, type UploadKind } from "./MediaUpload";
+import { ListingMockupStudio, type MockupTarget } from "./MockupStudio";
 
 type Listing = NonNullable<FunctionReturnType<typeof api.listings.reviewDetail>>;
 type Kind = "cover" | "video";
@@ -45,11 +46,14 @@ function MediaSlot({
   slug,
   slot,
   currentUrl,
+  mockup,
 }: {
   listingId: Id<"listings">;
   slug: string;
   slot: Slot;
   currentUrl: string | null;
+  /** Cover only: open the Cover tool on this image. */
+  mockup?: { isMockup: boolean; open: () => void };
 }) {
   const upload = useMediaUpload();
   const [videoQuality, setVideoQuality] = useVideoQuality();
@@ -151,6 +155,11 @@ function MediaSlot({
             Open full size <span aria-hidden="true">↗</span>
           </a>
         )}
+        {!file && currentUrl && mockup && (
+          <button type="button" className="admin-text-link" disabled={busy !== null} onClick={mockup.open}>
+            {mockup.isMockup ? "Edit mockup" : "Make mockup"}
+          </button>
+        )}
         {!file && !currentUrl && <span className="text-xs text-black/55">None yet.</span>}
         {slot.removable && currentUrl && !file && (
           <button type="button" className="admin-text-link" disabled={busy !== null} onClick={onRemove}>
@@ -168,7 +177,7 @@ function MediaSlot({
 }
 
 /** Screenshots 2–5: reorder, promote to cover, remove, add more. */
-function GalleryManager({ listing }: { listing: Listing }) {
+function GalleryManager({ listing, onMockup }: { listing: Listing; onMockup: (target: MockupTarget) => void }) {
   const upload = useMediaUpload();
   const add = useMutation(api.listings.addGalleryImage);
   const remove = useMutation(api.listings.removeGalleryImage);
@@ -237,6 +246,9 @@ function GalleryManager({ listing }: { listing: Listing }) {
                   <img src={g.url} alt={`Screenshot ${i + 2}`} className="absolute inset-0 size-full object-cover object-top" />
                 )}
                 <span className="absolute top-1.5 left-1.5 rounded-full bg-white px-2 py-0.5 font-mono text-[10px]">{i + 2}</span>
+                {g.mockup && (
+                  <span className="absolute top-1.5 right-1.5 rounded-full bg-black px-2 py-0.5 text-[10px] text-white">Mockup</span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 <button
@@ -265,6 +277,24 @@ function GalleryManager({ listing }: { listing: Listing }) {
                 >
                   Make cover
                 </button>
+                {g.url && (
+                  <button
+                    type="button"
+                    className="admin-text-link min-h-0"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      onMockup({
+                        id: g.id,
+                        url: g.url!,
+                        title: `Screenshot ${i + 2}`,
+                        fileLabel: `screenshot-${i + 2}`,
+                        mockup: g.mockup,
+                      })
+                    }
+                  >
+                    {g.mockup ? "Edit mockup" : "Mockup"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="admin-text-link min-h-0"
@@ -320,6 +350,7 @@ function GalleryManager({ listing }: { listing: Listing }) {
 
 /** All screenshots (cover + up to 4 more) and the video, each replaceable. */
 export function MediaPanel({ listing }: { listing: Listing }) {
+  const [studio, setStudio] = useState<MockupTarget | null>(null);
   return (
     <section className="admin-panel" aria-labelledby="media-heading">
       <p id="media-heading" className="admin-eyebrow mb-2">
@@ -327,15 +358,36 @@ export function MediaPanel({ listing }: { listing: Listing }) {
       </p>
       <p className="mb-6 text-xs leading-relaxed text-black/55">
         Up to {LIMITS.gallery + 1} screenshots: the cover plus {LIMITS.gallery} more. Drop new files, then upload
-        them. Nothing changes until you press the button.
+        them. Nothing changes until you press the button. &ldquo;Make mockup&rdquo; puts a screenshot into a licensed
+        device scene from your mockup folder; the original is kept.
       </p>
       <div className="grid gap-10">
         <div className="grid gap-8 md:grid-cols-2">
-          <MediaSlot listingId={listing.id} slug={listing.slug} slot={SLOTS.cover} currentUrl={listing.coverUrl} />
+          <MediaSlot
+            listingId={listing.id}
+            slug={listing.slug}
+            slot={SLOTS.cover}
+            currentUrl={listing.coverUrl}
+            mockup={{
+              isMockup: listing.coverMockup !== null,
+              open: () =>
+                listing.coverUrl &&
+                setStudio({
+                  id: listing.coverId,
+                  url: listing.coverUrl,
+                  title: "Screenshot 1 · cover",
+                  fileLabel: "cover",
+                  mockup: listing.coverMockup,
+                }),
+            }}
+          />
           <MediaSlot listingId={listing.id} slug={listing.slug} slot={SLOTS.video} currentUrl={listing.videoUrl} />
         </div>
-        <GalleryManager listing={listing} />
+        <GalleryManager listing={listing} onMockup={setStudio} />
       </div>
+      {studio && (
+        <ListingMockupStudio key={String(studio.id)} listingId={listing.id} slug={listing.slug} target={studio} onClose={() => setStudio(null)} />
+      )}
     </section>
   );
 }

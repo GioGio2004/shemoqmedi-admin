@@ -298,3 +298,25 @@ describe("admin: featured header", () => {
   });
 });
 
+
+describe("admin: the two cards under the home header", () => {
+  it("sets left and right, refuses a third, and clears", async () => {
+    const env = await setup();
+    const a = await create(env, { title: "Alpha", url: "https://alpha.io" });
+    const b = await create(env, { title: "Bravo", url: "https://bravo.io" });
+    const c = await create(env, { title: "Charlie", url: "https://charlie.io" });
+    const id = async (slug: string) =>
+      (await env.owner.query(api.admin.featuredOptions, {})).find((o) => o.slug === slug)!.id;
+    const [ia, ib, ic] = [await id(a.slug), await id(b.slug), await id(c.slug)];
+    const rank = async (slug: string) => (await env.t.query(api.listings.getPublicBySlug, { slug }))!.showcaseRank;
+
+    await expect(env.member.mutation(api.admin.setShowcase, { ids: [ia] })).rejects.toThrow(/admin/);
+    await expect(env.owner.mutation(api.admin.setShowcase, { ids: [ia, ib, ic] })).rejects.toThrow(/Two sites/);
+
+    await env.helper.mutation(api.admin.setShowcase, { ids: [ib, ia] });
+    expect([await rank(b.slug), await rank(a.slug), await rank(c.slug)]).toEqual([1, 2, null]);
+
+    await env.owner.mutation(api.admin.setShowcase, { ids: [] });
+    expect([await rank(a.slug), await rank(b.slug)]).toEqual([null, null]);
+  });
+});
