@@ -1,11 +1,10 @@
 /*
  * Create — the step flow in Liquid Glass (see docs/studio-glass.md).
  * Steps are glass sections with large numbers; pickers are glass chips and
- * droplet segments; style and palette tiles show the design flush on their
- * own corners, picked = a black ring and check (white in dark). The final
- * render sits flush and opens in the Lightbox. No bezel, no blue.
- * The pinned stage keeps the shared .st-step / .st-stage-* classes so the
- * shrink-while-typing rule in studio.css still applies.
+ * droplet segments. The post's pictures sit flush on their own corners,
+ * picked = a black ring (white in dark). The live picture is the Cover
+ * tool's preview; its controls take the Studio's colours (.st-mock). No
+ * bezel, no blue.
  */
 
 /* ── Steps: glass sections with large numbers ───────────────────────────── */
@@ -20,48 +19,6 @@
 
 /* "Picked up where you left off": a glass capsule. */
 .st-create-restored { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 4px 4px 4px 18px; border-radius: 999px; font: 500 14px/1.3 var(--st-font); }
-
-/* Edit mode: "Editing <post> · image 2" with Cancel, a glass capsule (a note under it when the design was guessed). */
-.st-create-editing { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 6px 6px 6px 18px; border-radius: 26px; font: 500 14px/1.3 var(--st-font); }
-.st-create-editing-text { display: grid; gap: 2px; min-width: 0; }
-.st-create-editing-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-create-editing strong { font-weight: 600; color: var(--st-ink); }
-.st-create-editing-what { color: var(--st-ink-2); }
-.st-create-editing small { font-size: 12px; line-height: 1.35; color: var(--st-ink-2); }
-.st-create-editing > .st-btn { flex: none; }
-
-/* Sideways rows bleed to the section's edges (the section pads 18px). */
-.st .st-create-chips { margin: 0 -18px; padding: 4px 18px 8px; scroll-padding-inline: 18px; }
-
-/* ── Style and palette tiles ────────────────────────────────────────────── */
-.st-create-strip { display: flex; gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px 10px; scroll-padding-inline: 18px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
-.st-create-strip > * { scroll-snap-align: start; }
-.st-create-side .st-create-strip { margin: 0; padding: 4px 2px 6px; flex-wrap: wrap; overflow: visible; }
-/* A tile: the small design flush at the top, the name under it. Glass without its own blur (the picture covers it; many tiles stay cheap). */
-.st .st-create-tile { flex: none; display: grid; align-content: start; padding: 0; border: 0; border-radius: 18px; text-align: left; color: var(--st-ink); -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--st-btn-glass); }
-.st .st-create-tile[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--st-accent), var(--st-shadow-sm); }
-.st .st-create-mini { display: block; border-radius: 0; box-shadow: none; }
-.st-create-tile-label { display: block; padding: 8px 10px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/1.2 var(--st-font); letter-spacing: -.01em; }
-.st-create-swatch .st-create-tile-label { padding: 7px 8px 9px; font-size: 11px; color: var(--st-ink-2); }
-.st-create-swatch[aria-pressed="true"] .st-create-tile-label { color: var(--st-ink); }
-.st-create-bar { display: flex; width: 100%; height: 4px; box-shadow: inset 0 .5px 0 var(--st-hair); }
-.st-create-bar.is-auto { background: linear-gradient(90deg, var(--st-ink), var(--st-ink-3), var(--st-ph)); }
-
-/* The picked mark: a glossy black check (white in dark). */
-.st-create-check { position: absolute; z-index: 2; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: var(--st-on-accent); background: var(--st-pri-bg); box-shadow: var(--st-pri-shadow); pointer-events: none; animation: st-create-pop var(--dur-bouncy) var(--spring-bouncy) both; }
-
-/* ── The live stage ─────────────────────────────────────────────────────── */
-.st .st-create-stage .st-stage-box { border-radius: 18px; box-shadow: var(--st-ring), var(--st-shadow); }
-/* On a phone: the graphic itself floats pinned under the top bar, with its own ring and shadow.
-   No plate behind it: a glass plate wider than the picture read as a white frame (Giorgi: no bezels). */
-.st .st-create-stage.st-stage-sticky { top: calc(var(--st-safe-t) + var(--st-top-h) + 4px); margin: 0; padding-inline: 0; border-radius: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
-.st .st-create-stage.st-stage-sticky::before, .st .st-create-stage.st-stage-sticky::after { content: none; }
-/* With no plate the meta line would sit on the scrolling steps: a small glass capsule instead. */
-.st .st-create-stage.st-stage-sticky .st-stage-meta { width: auto; margin: 8px auto 0; padding: 5px 12px; border-radius: 999px; background-color: var(--st-glass-strong); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring); }
-.st-create-live { display: inline-flex; align-items: center; gap: 6px; }
-.st-create-live .st-spin { width: 11px; height: 11px; border-width: 1.5px; }
-/* Desktop: the stage and the palettes in one glass panel beside the steps. */
-.st .st-create-side { position: sticky; gap: 16px; padding: 16px; border-radius: 30px; max-height: calc(100dvh - var(--st-safe-t) - var(--st-top-h) - 40px); overflow-y: auto; overscroll-behavior: contain; }
 
 /* ── Pickers ────────────────────────────────────────────────────────────── */
 .st-create-picks { display: grid; gap: 8px; }
@@ -82,16 +39,55 @@
 .st-create-shot .st-create-check { top: 4px; right: 4px; width: 20px; height: 20px; }
 .st textarea.st-create-long { min-height: 88px; }
 
-/* ── Render final: the server's JPEGs, flush ────────────────────────────── */
-.st-create-finals { display: flex; gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px 8px; scroll-padding-inline: 18px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
-.st-create-final { position: relative; flex: none; padding: 0; border: 0; border-radius: 18px; overflow: hidden; background: var(--st-ph); box-shadow: var(--st-ring), var(--st-shadow-sm); cursor: zoom-in; scroll-snap-align: start; transform: translateZ(0); transition: transform var(--dur-bouncy) var(--spring-bouncy), opacity .3s ease; -webkit-tap-highlight-color: transparent; }
-.st-create-final:active { transform: scale(.97); transition-duration: .16s; }
-.st-create-final img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.st-create-finals[data-stale] .st-create-final { opacity: .45; }
-.st .st-create-final-index { position: absolute; z-index: 1; left: 8px; top: 8px; height: 24px; padding: 0 9px; font-size: 11px; pointer-events: none; }
-.st-create-slot { flex: none; display: grid; place-items: center; border-radius: 18px; font: 600 13px/1 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-ink-3); }
-.st-create-slot:not(.st-skel) { background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); }
-.st-create-render { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+/* ── Pictures: the post's items in order, the add row ─────────────────────── */
+.st-pe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.st-pe-strip { display: flex; gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px 6px; list-style: none; scroll-padding-inline: 18px; overscroll-behavior-x: contain; }
+.st-pe-item { flex: none; display: grid; gap: 4px; width: 132px; }
+.st .st-pe-thumb { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--st-ph); box-shadow: var(--st-ring); cursor: pointer; }
+.st .st-pe-thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--st-accent), var(--st-shadow-sm); }
+.st-pe-thumb img, .st-pe-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.st .st-pe-n, .st .st-pe-tag { position: absolute; top: 6px; height: 22px; padding: 0 8px; font-size: 11px; pointer-events: none; }
+.st .st-pe-n { left: 6px; font-variant-numeric: tabular-nums; }
+.st .st-pe-tag { right: 6px; }
+.st-pe-acts { display: flex; justify-content: space-between; }
+.st-pe-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.st .st-pe-shot-video { position: relative; overflow: hidden; }
+.st-pe-shot-video video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.st-pe-play { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: none; }
+/* The colour picker opens below its swatch and may pass the step's edge: the step it is in goes above the next one. */
+.st .st-create-step:has(.st-mock [role="dialog"]) { z-index: 3; }
+
+/* ── Look: the live picture, the scenes, the badge ──────────────────────── */
+.st-pe-preview { display: grid; gap: 8px; }
+.st-pe-stage { display: grid; gap: 8px; }
+.st-pe-video { display: block; width: 100%; max-height: 62dvh; border-radius: 18px; background: #0a0a0a; }
+.st-pe-badge { position: absolute; display: block; object-fit: contain; pointer-events: none; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .28)); }
+.st-pe-badge-missing { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 8px 12px; border-radius: 12px; background: rgba(10, 10, 10, .78); color: #f4f1ea; font: 500 12px/1.4 var(--st-font); }
+.st-pe-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-pe-corners { display: flex; gap: 6px; }
+.st .st-pe-corners .st-chip { min-width: 44px; padding: 0; font-size: 16px; }
+.st-pe-size { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; min-width: 0; }
+.st-pe-size input { flex: 1; min-width: 0; }
+
+/* The Cover tool's controls (components/admin/mockup) in the Studio's colours:
+   they are drawn from these variables, so mapping them is the whole re-skin. */
+.st .st-mock {
+  --background: var(--st-bg);
+  --foreground: var(--st-ink);
+  --line: var(--st-line-strong);
+  --muted-ink: var(--st-ink-2);
+  --surface-raised: var(--st-chip-bg);
+  color: var(--st-ink);
+  font: 400 14px/1.45 var(--st-font);
+}
+.st .st-mock .admin-eyebrow { font: 600 13px/1.25 var(--st-font); letter-spacing: .005em; text-transform: none; color: var(--st-ink-2); }
+.st .st-mock .admin-button { min-height: 48px; border: 0; border-radius: 999px; background: var(--st-pri-bg); color: var(--st-on-accent); box-shadow: var(--st-pri-shadow); font: 600 15px/1 var(--st-font); cursor: pointer; }
+.st .st-mock .admin-text-link { min-height: 44px; border: 0; background: none; color: var(--st-ink); font: 500 13px/1 var(--st-font); cursor: pointer; }
+.st .st-mock .admin-status { min-height: 36px; border: 0; border-radius: 999px; background: var(--st-chip-bg); color: var(--st-ink); font: 600 12px/1 var(--st-font); letter-spacing: 0; text-transform: none; cursor: pointer; }
+.st .st-mock .admin-status[data-status="in_voting"] { background: var(--st-pri-bg); color: var(--st-on-accent); box-shadow: var(--st-pri-shadow); }
+.st .st-mock .admin-input { min-height: 44px; border: 0; border-radius: 14px; background: var(--st-inset-bg); color: var(--st-ink); box-shadow: inset 0 0 0 .5px var(--st-hair); }
+.st .st-mock ul button { border-radius: 16px; background: var(--st-inset-bg); color: var(--st-ink); cursor: pointer; }
+.st .st-mock input[type="range"] { accent-color: var(--st-ink); }
 
 /* ── Publish ────────────────────────────────────────────────────────────── */
 .st-create-summary { margin: 0; padding: 14px 16px; border-radius: 18px; background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); font: 500 15px/1.4 var(--st-font); color: var(--st-ink-2); }
@@ -102,6 +98,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .st-create-check, .st-create-n-done { animation: none; }
-  .st-create-final, .st-create-n { transition-duration: .01ms; }
-  .st-create-final:active { transform: none; }
+  .st-create-n { transition-duration: .01ms; }
 }

@@ -1,0 +1,179 @@
+// Post pictures made in the Studio's Create: the shapes a picture can have,
+// the award badge on it, and the finished JPEG.
+//
+// A picture is a screenshot in a licensed photo-mockup scene (lib/mockup,
+// drawn with WebGL from the scenes on this computer) or the image as it is,
+// with the site's award badge drawn on top when one is chosen. The badge is
+// the storefront's own badge art for that award (/badge/<slug>/png), so the
+// post shows exactly the badge the site holds. Only the flattened JPEG is
+// uploaded.
+
+import type { MockupBadge, MockupFormat } from "@/convex/lib/mockup";
+import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, type MockupLayers, type MockupView } from "@/lib/mockup/compose";
+import { STOREFRONT_URL } from "@/lib/storefront";
+
+export type { MockupBadge, MockupFormat };
+
+/** The shapes a scene can be rendered in, with the size of the finished picture. */
+export const SHAPES: Record<MockupFormat, { label: string; ratio: string; width: number; height: number; hint: string }> = {
+  portrait: { label: "Portrait", ratio: "4:5", width: 1440, height: 1800, hint: "Fills the most of the Instagram feed" },
+  square: { label: "Square", ratio: "1:1", width: 1440, height: 1440, hint: "Works on every network" },
+  wide: { label: "Wide", ratio: "16:9", width: 1920, height: 1080, hint: "Keeps laptop and stage scenes whole" },
+  story: { label: "Story", ratio: "9:16", width: 1080, height: 1920, hint: "Instagram and Facebook stories" },
+};
+
+/** Shapes for a feed post (a story is always 9:16). */
+export const FEED_SHAPES: MockupFormat[] = ["portrait", "square", "wide"];
+
+export const BADGE_SIZE_MIN = 0.1;
+export const BADGE_SIZE_MAX = 0.6;
+
+/** A new badge for an award: the round seal, bottom left. */
+export function defaultBadge(award: string): MockupBadge {
+  return { award, shape: "seal", theme: "light", corner: "bl", size: 0.24 };
+}
+
+/** The badge art's address on the storefront (a PNG at three times its size, readable from any origin). */
+export function badgeUrl(badge: Pick<MockupBadge, "award" | "shape" | "theme">) {
+  return `${STOREFRONT_URL}/badge/${encodeURIComponent(badge.award)}/png?shape=${badge.shape}&theme=${badge.theme}`;
+}
+
+/**
+ * Where the badge sits on a width x height picture, in px: its width is
+ * `size` of the picture's width (kept inside the picture), its height follows
+ * the art's own shape (`aspect` = width / height), with a margin of 4.5% of
+ * the picture's shorter side.
+ */
+export function badgeBox(width: number, height: number, badge: Pick<MockupBadge, "corner" | "size">, aspect: number) {
+  const margin = Math.round(Math.min(width, height) * 0.045);
+  const size = Math.min(BADGE_SIZE_MAX, Math.max(BADGE_SIZE_MIN, badge.size));
+  const shape = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+  let w = Math.round(width * size);
+  let h = Math.round(w / shape);
+  const maxH = height - margin * 2;
+  if (h > maxH) {
+    h = maxH;
+    w = Math.round(h * shape);
+  }
+  const x = badge.corner === "tl" || badge.corner === "bl" ? margin : width - margin - w;
+  const y = badge.corner === "tl" || badge.corner === "tr" ? margin : height - margin - h;
+  return { x, y, w, h };
+}
+
+const badges = new Map<string, Promise<ImageBitmap>>();
+
+/** The badge art, decoded (kept for the page's life; a failed load is tried again next time). */
+export function loadBadge(badge: Pick<MockupBadge, "award" | "shape" | "theme">): Promise<ImageBitmap> {
+  const url = badgeUrl(badge);
+  let hit = badges.get(url);
+  if (!hit) {
+    hit = (async () => {
+      const res = await fetch(url, { mode: "cors" });
+      if (!res.ok) throw new Error(res.status === 404 ? "That award has no badge on the site (it may have been revoked)." : `The badge could not be loaded (HTTP ${res.status}).`);
+      return await createImageBitmap(await res.blob());
+    })();
+    badges.set(url, hit);
+    hit.catch(() => badges.delete(url));
+  }
+  return hit;
+}
+
+function toJpeg(canvas: HTMLCanvasElement, quality = 0.92): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not export the picture."))), "image/jpeg", quality));
+}
+
+async function drawBadge(g: CanvasRenderingContext2D, width: number, height: number, badge: MockupBadge) {
+  const art = await loadBadge(badge);
+  const box = badgeBox(width, height, badge, art.width / art.height);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(art, box.x, box.y, box.w, box.h);
+}
+
+/** A screenshot in a scene, in a shape, with the badge when there is one: the finished JPEG. */
+export async function renderScenePicture(
+  layers: MockupLayers,
+  shot: TexImageSource,
+  view: MockupView,
+  format: MockupFormat,
+  badge: MockupBadge | null,
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const { width, height } = SHAPES[format];
+  const gl = document.createElement("canvas");
+  const renderer = createMockupRenderer(gl);
+  try {
+    renderer.setScene(layers);
+    renderer.setShot(shot);
+    renderer.render(width, height, view);
+    const out = document.createElement("canvas");
+    out.width = width;
+    out.height = height;
+    const g = out.getContext("2d");
+    if (!g) throw new Error("This browser can't finish the picture.");
+    g.drawImage(gl, 0, 0);
+    if (badge) await drawBadge(g, width, height, badge);
+    return { blob: await toJpeg(out), width, height };
+  } finally {
+    renderer.dispose();
+    renderer.release();
+  }
+}
+
+/** The longest side of a plain image that gets a badge (it is redrawn as a JPEG). */
+const BADGED_MAX_SIDE = 2560;
+
+/** An image as it is, with the badge drawn on it: the finished JPEG. */
+export async function renderBadgedPicture(image: ImageBitmap, badge: MockupBadge): Promise<{ blob: Blob; width: number; height: number }> {
+  const scale = Math.min(1, BADGED_MAX_SIDE / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const g = out.getContext("2d");
+  if (!g) throw new Error("This browser can't finish the picture.");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, width, height);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(image, 0, 0, width, height);
+  await drawBadge(g, width, height, badge);
+  return { blob: await toJpeg(out), width, height };
+}
+
+/** How far a scene can be zoomed out: below 1 only where its flat background reaches every edge of the photo. */
+export { ZOOM_MAX, ZOOM_OUT_MIN };
+export function minZoom(extend: boolean | undefined) {
+  return extend ? ZOOM_OUT_MIN : 1;
+}
+
+/**
+ * A scene framed for a shape, around its screen: the screen (the device's
+ * or poster's face) takes about `fill` of the picture's width or height,
+ * whichever is reached first, and sits in the middle. A scene that can't be
+ * zoomed out covers the picture at least (zoom 1), panned to the screen.
+ */
+export function frameScene(
+  recipe: { stage: [number, number]; quad: number[]; extend?: boolean },
+  width: number,
+  height: number,
+  fill = 0.58,
+): { zoom: number; panX: number; panY: number } {
+  const [sw, sh] = recipe.stage;
+  const xs = recipe.quad.filter((_, i) => i % 2 === 0);
+  const ys = recipe.quad.filter((_, i) => i % 2 === 1);
+  const qw = Math.max(1, Math.max(...xs) - Math.min(...xs));
+  const qh = Math.max(1, Math.max(...ys) - Math.min(...ys));
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const cover = Math.max(width / sw, height / sh);
+  const wanted = Math.min((fill * width) / qw, (fill * height) / qh);
+  const zoom = Math.min(ZOOM_MAX, Math.max(minZoom(recipe.extend), wanted / cover));
+  const scale = cover * zoom;
+  // tx = (width - sw * scale) * panX puts scene x at tx + x * scale: the screen's centre goes to the middle.
+  const pan = (out: number, stage: number, centre: number) => {
+    const free = out - stage * scale;
+    if (Math.abs(free) < 1) return 0.5;
+    return Math.min(1, Math.max(0, (out / 2 - centre * scale) / free));
+  };
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { zoom: round(zoom), panX: round(pan(width, sw, cx)), panY: round(pan(height, sh, cy)) };
+}

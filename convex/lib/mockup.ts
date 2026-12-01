@@ -1,10 +1,25 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
+
+/** A post picture's shape (Studio). A listing cover has none: it is always 16:9. */
+export const vMockupFormat = v.union(v.literal("portrait"), v.literal("square"), v.literal("story"), v.literal("wide"));
+
+/** The award badge drawn on a post picture (Studio): the storefront's badge art for that award. */
+export const vMockupBadge = v.object({
+  /** Award slug (the storefront serves its art at /badge/<slug>/png). */
+  award: v.string(),
+  shape: v.union(v.literal("seal"), v.literal("tag")),
+  theme: v.union(v.literal("light"), v.literal("dark")),
+  corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")),
+  /** The badge's width as a share of the picture's width (the Studio offers 0.1 to 0.6). */
+  size: v.number(),
+});
 
 /**
- * How a mockup cover was made in the admin Cover tool (components/admin/
- * MockupStudio.tsx): which licensed scene, and how the screenshot was framed
- * in it. Stored on the mockup's `media` row (with `mockupOf`, the original
- * screenshot) so the image can be opened and changed again, or put back.
+ * How a mockup was made in the Cover tool (the admin's listing covers,
+ * components/admin/MockupStudio.tsx, and the Studio's post pictures,
+ * components/studio/create): which licensed scene, and how the screenshot was
+ * framed in it. Stored on the mockup's `media` row (with `mockupOf`, the
+ * original screenshot) so the image can be opened and changed again, or put back.
  */
 export const vMockup = v.object({
   /** Scene id in the local mockup library, e.g. "laptop-float". */
@@ -25,4 +40,11 @@ export const vMockup = v.object({
   bg: v.optional(v.string()),
   /** Colour of the scene's coloured object (device, poster stand), "#rrggbb". Absent: its own colour. */
   tint: v.optional(v.string()),
+  /** Post pictures: the shape it was rendered in. Absent: a 16:9 listing cover. */
+  format: v.optional(vMockupFormat),
+  /** Post pictures: the award badge on it. */
+  badge: v.optional(vMockupBadge),
 });
+
+export type MockupFormat = Infer<typeof vMockupFormat>;
+export type MockupBadge = Infer<typeof vMockupBadge>;

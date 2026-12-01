@@ -1,28 +1,27 @@
 // The post sheet's media editor (components/studio/queue/mediaEdit.ts): the
 // media lists it sends to social.update (replace / move / remove / add), the
-// carousel set of a recipe, the Feed / Story switch, the labels, the
-// optimistic copy of the post, the Create links and the upload checks.
-// Contract: docs/post-editing.md.
+// Feed / Story switch, the labels, the optimistic copy of the post and the
+// upload checks. Contract: docs/post-editing.md.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { IG_MAX_RATIO as SERVER_IG_MAX, IG_MIN_RATIO as SERVER_IG_MIN, STORY_RATIO as SERVER_STORY } from "../convex/lib/socialApi";
 import { LIMITS } from "../convex/lib/taxonomy";
+import { SOCIAL_MAX_HEIGHT, SOCIAL_MAX_WIDTH } from "../convex/media";
 import {
   IG_MAX_RATIO,
   IG_MIN_RATIO,
   STORY_RATIO,
   UPLOAD_MAX_BYTES,
-  addHref,
+  UPLOAD_MAX_HEIGHT,
+  UPLOAD_MAX_SIDE,
   addProblem,
   appendItems,
-  carouselSet,
   detailsFor,
-  editHref,
-  editLabel,
   fitSide,
   itemKeys,
   itemNotes,
   itemTitle,
+  mockupLabel,
   moveItem,
   optimisticDetail,
   paddedOnInstagram,
@@ -33,28 +32,20 @@ import {
   storyItemProblem,
   storySwitch,
   uploadAsIs,
-  type Design,
   type MediaDetail,
   type MediaItem,
+  type MockupOf,
   type PostDetailData,
 } from "../components/studio/queue/mediaEdit";
 
 const IK = "https://ik.imagekit.io/acct/social/graphics";
 const img = (name: string, extra: Partial<MediaItem> = {}): MediaItem => ({ kind: "image", url: `${IK}/${name}.jpg`, role: "graphic", ...extra });
-const detail = (m: MediaItem, extra: Partial<MediaDetail> = {}): MediaDetail => ({ url: m.url, mediaId: null, kind: m.kind, width: 1080, height: 1350, durationSec: null, design: null, ...extra });
-const slide = (setId: string, slideIndex: number, total: number): Design => ({
-  kind: "carousel",
-  palette: "auto",
-  style: "glass",
-  facts: {},
-  story: {},
-  slideIndex,
-  slideName: "site",
-  total,
-  setId,
-  listingSlug: null,
-});
-const graphic: Design = { kind: "graphic", template: "award", format: "ig_portrait", style: "glass", palette: "auto", fields: {}, imageUrls: [] };
+const detail = (m: MediaItem, extra: Partial<MediaDetail> = {}): MediaDetail => ({ url: m.url, mediaId: null, kind: m.kind, width: 1080, height: 1350, durationSec: null, mockup: null, ...extra });
+/** A Studio mockup's recipe: the screenshot it was made from and the scene settings. */
+const mockup: MockupOf = {
+  sourceUrl: "https://ik.imagekit.io/acct/listings/kencho/shot.webp",
+  settings: { scene: "laptop-float", zoom: 1.2, panX: 0.5, panY: 0.4, focusX: 0.5, focusY: 0, spill: true, format: "portrait" },
+};
 
 function post(media: MediaItem[], extra: Partial<PostDetailData> = {}): PostDetailData {
   return {
@@ -82,11 +73,14 @@ function post(media: MediaItem[], extra: Partial<PostDetailData> = {}): PostDeta
 }
 
 describe("rules match the server", () => {
-  it("uses the server's Instagram ratios, story ratio and upload limit", () => {
+  it("uses the server's Instagram ratios, story ratio and upload limits", () => {
     expect(IG_MIN_RATIO).toBe(SERVER_IG_MIN);
     expect(IG_MAX_RATIO).toBe(SERVER_IG_MAX);
     expect(STORY_RATIO).toBe(SERVER_STORY);
     expect(UPLOAD_MAX_BYTES).toBe(LIMITS.imageBytes);
+    // media.registerSocial takes a post picture up to 4096 px wide and 8192 px tall.
+    expect(UPLOAD_MAX_SIDE).toBe(SOCIAL_MAX_WIDTH);
+    expect(UPLOAD_MAX_HEIGHT).toBe(SOCIAL_MAX_HEIGHT);
   });
 });
 
@@ -122,7 +116,7 @@ describe("media lists for social.update", () => {
   it("appends up to 10 items in all and sends only kind, url and role", () => {
     const nine = Array.from({ length: 9 }, (_, i) => img(`n${i}`));
     const out = appendItems(nine, [
-      { kind: "image", url: `${IK}/x.jpg`, role: "screenshot", width: 1, height: 1, design: graphic },
+      { kind: "image", url: `${IK}/x.jpg`, role: "screenshot", width: 1, height: 1, mockup },
       { kind: "image", url: `${IK}/y.jpg`, role: "screenshot" },
     ]);
     expect(out).toHaveLength(10);
@@ -134,23 +128,6 @@ describe("media lists for social.update", () => {
     expect(addProblem(9, false)).toBeNull();
     expect(addProblem(1, true)).toMatch(/exactly one/);
     expect(addProblem(0, true)).toBeNull();
-  });
-});
-
-describe("carousel sets", () => {
-  it("finds every slide rendered with the edited one, and only that one for anything else", () => {
-    const media = [img("s0"), img("g"), img("s1"), img("t0"), img("s2")];
-    const details = [
-      detail(media[0], { design: slide("A", 0, 3) }),
-      detail(media[1], { design: graphic }),
-      detail(media[2], { design: slide("A", 1, 3) }),
-      detail(media[3], { design: slide("B", 0, 1) }),
-      detail(media[4], { design: slide("A", 2, 3) }),
-    ];
-    expect(carouselSet(details, 2)).toEqual([0, 2, 4]);
-    expect(carouselSet(details, 3)).toEqual([3]);
-    expect(carouselSet(details, 1)).toEqual([1]);
-    expect(carouselSet([undefined], 0)).toEqual([0]);
   });
 });
 
@@ -196,22 +173,31 @@ describe("feed and story", () => {
 });
 
 describe("labels", () => {
-  it("names items by recipe, role or URL", () => {
+  it("names items: a mockup, a reel or video, then by role or URL", () => {
     const m = img("x");
-    expect(itemTitle(m, detail(m, { design: slide("A", 1, 6) }))).toBe("Slide 2 of 6");
-    expect(itemTitle(m, detail(m, { design: graphic }))).toBe("Graphic");
+    expect(itemTitle(m, detail(m, { mockup }))).toBe("Mockup");
+    expect(itemTitle(m, detail(m))).toBe("Graphic");
+    expect(itemTitle(img("s", { role: "carousel" }), undefined)).toBe("Carousel slide");
     expect(itemTitle({ kind: "image", url: "https://ik.imagekit.io/a/listings/kencho/shot.webp" }, undefined)).toBe("Screenshot");
-    expect(itemTitle({ kind: "video", url: "https://r2.example/v.mp4" }, undefined)).toBe("Video");
+    expect(itemTitle({ kind: "image", url: "https://cdn.example/a.jpg" }, undefined)).toBe("Image");
     expect(itemTitle(img("u", { role: "upload" }), undefined)).toBe("Upload");
+    expect(itemTitle({ kind: "video", url: "https://r2.example/v.mp4" }, undefined)).toBe("Video");
+    expect(itemTitle({ kind: "video", url: "https://r2.example/v.mp4", role: "preview" }, undefined)).toBe("Video");
+    expect(itemTitle({ kind: "video", url: "https://r2.example/v.mp4", role: "reel" }, undefined)).toBe("Reel");
   });
 
-  it("notes the size, the recipe, the networks and Instagram's white padding", () => {
+  it("notes the size, a video's length, a saved scene, the networks and Instagram's white padding", () => {
     const wide = img("wide", { networks: ["threads"] });
     const d = detail(wide, { width: 1600, height: 600 });
-    expect(itemNotes(wide, d, { instagram: true, story: false })).toEqual(["1600x600", "No design saved", "Only on Threads", "Padded with white on Instagram"]);
+    expect(itemNotes(wide, d, { instagram: true, story: false })).toEqual(["1600x600", "Only on Threads", "Padded with white on Instagram"]);
     expect(itemNotes(wide, d, { instagram: false, story: false })).not.toContain("Padded with white on Instagram");
+    expect(itemNotes(wide, d, { instagram: true, story: true })).not.toContain("Padded with white on Instagram");
     const m = img("ok");
-    expect(itemNotes(m, detail(m, { design: graphic }), { instagram: true, story: false })).toEqual(["1080x1350", "Design saved"]);
+    expect(itemNotes(m, detail(m, { mockup }), { instagram: true, story: false })).toEqual(["1080x1350", "Scene saved"]);
+    expect(itemNotes(m, detail(m), { instagram: true, story: false })).toEqual(["1080x1350"]);
+    const v: MediaItem = { kind: "video", url: "https://r2.example/v.mp4", role: "video", networks: ["instagram", "facebook"] };
+    expect(itemNotes(v, detail(v, { width: 1080, height: 1920, durationSec: 23.6 }), { instagram: true, story: false })).toEqual(["1080x1920", "24 s", "Only on Instagram and Facebook"]);
+    expect(itemNotes(m, undefined, { instagram: true, story: false })).toEqual([]);
   });
 
   it("pads only ImageKit images outside 4:5 to 1.91:1", () => {
@@ -221,18 +207,12 @@ describe("labels", () => {
     expect(paddedOnInstagram({ url: `${IK}/a.jpg`, kind: "image", width: null, height: null })).toBe(false);
   });
 
-  it("offers Edit design with a recipe, Redesign without, nothing for a video", () => {
+  it("offers Edit mockup with a saved scene, Put in a scene without, nothing for a video", () => {
     const m = img("x");
-    expect(editLabel(m, detail(m, { design: graphic }))).toBe("Edit design");
-    expect(editLabel(m, detail(m))).toBe("Redesign");
-    expect(editLabel({ kind: "video", url: "https://r2.example/v.mp4" }, undefined)).toBeNull();
-  });
-});
-
-describe("Create links", () => {
-  it("opens Create in edit mode for an item, or in add mode", () => {
-    expect(editHref("abc", 2)).toBe("/create?post=abc&item=2");
-    expect(addHref("abc")).toBe("/create?post=abc&mode=add");
+    expect(mockupLabel(m, detail(m, { mockup }))).toBe("Edit mockup");
+    expect(mockupLabel(m, detail(m))).toBe("Put in a scene");
+    expect(mockupLabel(m, undefined)).toBe("Put in a scene");
+    expect(mockupLabel({ kind: "video", url: "https://r2.example/v.mp4" }, undefined)).toBeNull();
   });
 });
 
@@ -240,12 +220,15 @@ describe("optimistic post", () => {
   it("reorders the details with the media and fills picked files", () => {
     const a = img("a");
     const b = img("b");
-    const p = post([a, b], { mediaDetails: [detail(a, { design: graphic }), detail(b)] });
+    const p = post([a, b], { mediaDetails: [detail(a, { mockup }), detail(b)] });
     const added = { kind: "image" as const, url: `${IK}/up.jpg`, role: "upload", width: 800, height: 1000 };
-    const next = optimisticDetail(p, { media: [b, a, { kind: "image", url: added.url, role: "upload" }] }, [added]);
-    expect(next.mediaDetails.map((d) => d.url)).toEqual([b.url, a.url, added.url]);
-    expect(next.mediaDetails[1].design).toEqual(graphic);
-    expect(next.mediaDetails[2]).toMatchObject({ width: 800, height: 1000, design: null });
+    // A mockup the Studio just made: its recipe is known before the server answers.
+    const made = { kind: "image" as const, url: `${IK}/made.jpg`, role: "mockup", width: 1440, height: 1800, mockup };
+    const next = optimisticDetail(p, { media: [b, a, { kind: "image", url: added.url, role: "upload" }, { kind: "image", url: made.url, role: "mockup" }] }, [added, made]);
+    expect(next.mediaDetails.map((d) => d.url)).toEqual([b.url, a.url, added.url, made.url]);
+    expect(next.mediaDetails[1].mockup).toEqual(mockup);
+    expect(next.mediaDetails[2]).toMatchObject({ width: 800, height: 1000, mockup: null });
+    expect(next.mediaDetails[3]).toMatchObject({ width: 1440, height: 1800, mockup });
     expect(next.status).toBe("waiting");
   });
 
@@ -260,7 +243,7 @@ describe("optimistic post", () => {
 
   it("marks files it knows nothing about as unknown", () => {
     const m = img("z");
-    expect(detailsFor([m], [])).toEqual([{ url: m.url, mediaId: null, kind: "image", width: null, height: null, durationSec: null, design: null }]);
+    expect(detailsFor([m], [])).toEqual([{ url: m.url, mediaId: null, kind: "image", width: null, height: null, durationSec: null, mockup: null }]);
   });
 });
 
@@ -277,11 +260,18 @@ describe("an image from the device", () => {
     expect(uploadAsIs({ type: "image/png", size: 6 * 1024 * 1024 }, 1080, 1350)).toBe(false);
     expect(uploadAsIs({ type: "image/webp", size: 100 }, 1080, 1350)).toBe(false);
     expect(uploadAsIs({ type: "image/jpeg", size: 100 }, 5000, 3000)).toBe(false);
+    // Width and height have their own limits: a full-page screenshot may be up to 8192 px tall.
+    expect(uploadAsIs({ type: "image/png", size: 100 }, 1440, 8192)).toBe(true);
+    expect(uploadAsIs({ type: "image/png", size: 100 }, 1440, 8193)).toBe(false);
+    expect(uploadAsIs({ type: "image/png", size: 100 }, 8192, 1440)).toBe(false);
   });
 
-  it("scales down to 4096 px a side, keeping the shape", () => {
+  it("scales down to 4096 px wide and 8192 px tall, keeping the shape", () => {
     expect(fitSide(8192, 4096)).toEqual({ width: 4096, height: 2048, scaled: true });
     expect(fitSide(1080, 1350)).toEqual({ width: 1080, height: 1350, scaled: false });
+    // Taller than wide is fine up to 8192 px.
+    expect(fitSide(4096, 8192)).toEqual({ width: 4096, height: 8192, scaled: false });
+    expect(fitSide(2000, 16384)).toEqual({ width: 1000, height: 8192, scaled: true });
   });
 });
 
@@ -299,11 +289,20 @@ describe("the list's keys, Remove's wording and the pick sheet's yes", () => {
     expect(editor).toMatch(/aria-label=\{`Open item \$\{i \+ 1\}: \$\{name\}`\}/);
   });
 
-  it("says Recent renders only for renders", () => {
-    expect(removeNote(img("g"), undefined, false)).toMatch(/Recent renders/);
-    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "voiceover" }, undefined, true)).toBe("It leaves this post. You can't add this video back here.");
-    expect(removeNote({ kind: "image", url: "https://ik.imagekit.io/x/listings/a/1.jpg", role: "screenshot" }, undefined, true)).toMatch(/from Listing/);
-    expect(removeNote({ kind: "image", url: "https://ik.imagekit.io/x/uploads/u.jpg", role: "upload" }, undefined, false)).toBe("It leaves this post. You can't add this image back here.");
+  it("says Recent only for Studio pictures, Listing for the listing's own files", () => {
+    const recent = "It leaves this post. It stays in Recent.";
+    expect(removeNote(img("g"), undefined, false)).toBe(recent);
+    expect(removeNote(img("u", { role: "upload" }), undefined, false)).toBe(recent);
+    expect(removeNote(img("m", { role: "mockup" }), undefined, true)).toBe(recent);
+    // A mockup is known by its recipe, whatever its role says.
+    const shot: MediaItem = { kind: "image", url: "https://ik.imagekit.io/x/listings/a/1.jpg", role: "screenshot" };
+    expect(removeNote(shot, detail(shot, { mockup }), true)).toBe(recent);
+    expect(removeNote(shot, undefined, true)).toMatch(/from Listing while the listing still has this image/);
+    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "preview" }, undefined, true)).toMatch(/from Listing while the listing still has this video/);
+    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "video" }, undefined, true)).toBe("It leaves this post. You can't add this video back here.");
+    expect(removeNote({ kind: "image", url: "https://cdn.example/a.jpg" }, undefined, false)).toBe("It leaves this post. You can't add this image back here.");
+    // Without a listing there is no Listing tab to add a screenshot back from.
+    expect(removeNote(shot, undefined, false)).toBe("It leaves this post. You can't add this image back here.");
   });
 
   it("an upload is picked, not saved: the Add / Replace button saves it", () => {

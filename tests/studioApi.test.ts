@@ -2,8 +2,8 @@
 // The Studio's publishing API (Clerk session: social.get/create/update/
 // publish/unschedule/channels/recent), story placement (validation and the
 // Instagram STORIES / Facebook Page stories flows against a mocked fetch), and
-// the MCP additions (publish_post, unschedule_post, list_media, find_reel, and
-// the template / palette catalogs).
+// the MCP additions (publish_post, unschedule_post, list_media, find_reel).
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../convex/schema";
@@ -14,20 +14,8 @@ import { cannotPublish, retryableNetworks, storyProblem, storyVideoProblem } fro
 import { publishState } from "../lib/socialPublishState";
 import { postActions } from "../lib/studio/queue";
 import { folderOf, roleOf } from "../convex/mcp";
-import {
-  FORMAT_ENUM,
-  MEDIA_ROLE_ENUM,
-  PALETTE_DESCRIPTION,
-  STYLE_DESCRIPTION,
-  STYLE_ENUM,
-  TEMPLATE_ENUM,
-  paletteCatalog,
-  styleCatalog,
-  templateCatalog,
-} from "../lib/mcp/catalog";
-import { FORMAT_IDS, STYLES, STYLE_INFO, TEMPLATE_IDS } from "../lib/graphics/spec";
+import * as mcpModule from "../convex/mcp";
 import { MEDIA_ROLES } from "../lib/mediaRoles";
-import { PALETTE_IDS } from "../lib/palettes";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 
@@ -127,7 +115,7 @@ async function setup() {
     const now = Date.now();
     await ctx.db.insert("users", { externalId: "admin", name: "Giorgi Admin", email: "admin@example.com", role: "admin", createdAt: now, updatedAt: now });
     await ctx.db.insert("users", { externalId: "member", name: "Member", email: "member@example.com", createdAt: now, updatedAt: now });
-    // Sizes of our renders, as graphics.render registers them.
+    // Post pictures in /social/graphics with their sizes, as media.registerSocial records them.
     const image = { kind: "image" as const, contentType: "image/jpeg", size: 200_000, createdAt: now };
     await ctx.db.insert("media", { ...image, fileId: "ik-story", url: STORY_IMG, filePath: "/social/graphics/shemoqmedi-award-story.jpg", width: 1080, height: 1920 });
     await ctx.db.insert("media", { ...image, fileId: "ik-feed", url: FEED_IMG, filePath: "/social/graphics/shemoqmedi-award-ig.jpg", width: 1080, height: 1350 });
@@ -529,47 +517,46 @@ describe("MCP: media", () => {
   });
 });
 
-describe("MCP: catalogs", () => {
-  it("templates and formats come from the spec", () => {
-    const { templates, formats } = templateCatalog();
-    expect(templates.map((t) => t.id)).toEqual(TEMPLATE_IDS);
-    expect(formats.map((f) => f.id)).toEqual(FORMAT_IDS);
-    expect(TEMPLATE_ENUM).toEqual(TEMPLATE_IDS);
-    expect(FORMAT_ENUM).toEqual(FORMAT_IDS);
-    const award = templates.find((t) => t.id === "award")!;
-    expect(award.images).toEqual(["screenshot", "badge"]);
-    expect(award.fields.find((f) => f.key === "tier")).toMatchObject({ options: expect.arrayContaining(["SOTD"]) });
-    expect(Object.fromEntries(formats.map((f) => [f.id, f.instagram]))).toEqual({
-      ig_portrait: "feed",
-      square: "feed",
-      story: "story",
-      reel_cover: "story",
-      link: "padded",
-    });
-  });
-
-  it("palettes and their description come from PALETTE_IDS", () => {
-    expect(paletteCatalog().palettes.map((p) => p.id)).toEqual(PALETTE_IDS);
-    for (const id of PALETTE_IDS) expect(PALETTE_DESCRIPTION).toContain(id);
-    expect(PALETTE_DESCRIPTION).toContain('"auto"');
-  });
-
-  it("styles and their description come from STYLES", () => {
-    const { styles, default: fallback } = styleCatalog();
-    expect(styles.map((s) => s.id)).toEqual([...STYLES]);
-    expect(STYLE_ENUM).toEqual([...STYLES]);
-    for (const s of styles) expect(s).toMatchObject({ label: STYLE_INFO[s.id].label, description: STYLE_INFO[s.id].description });
-    expect(styles.find((s) => s.id === "glass")!.speed).toMatch(/slower/);
-    expect(styles.filter((s) => s.id !== "glass").every((s) => s.speed.startsWith("fast"))).toBe(true);
-    expect(fallback).toBe("glass");
-    for (const id of STYLES) expect(STYLE_DESCRIPTION).toContain(id);
-  });
-
+describe("MCP: media roles", () => {
   it("the media roles are one list for list_media's schema and roleOf", () => {
-    expect(MEDIA_ROLE_ENUM).toEqual([...MEDIA_ROLES]);
     for (const path of ["/social/graphics/a.jpg", "/social/carousels/x/a.jpg", "/listings/s/a.webp", "/x/y.png"]) {
       expect(MEDIA_ROLES).toContain(roleOf({ filePath: path, kind: "image" }));
     }
+    for (const path of ["/social/site/site-reel-abc123.mp4", "/listings/s/preview.mp4", "/social/uploads/post-video-abc1234567.mp4"]) {
+      expect(MEDIA_ROLES).toContain(roleOf({ filePath: path, kind: "video" }));
+    }
+    // The tool's role filter is that same list, not a copy of it.
+    const server = readFileSync(new URL("../lib/mcp/server.ts", import.meta.url), "utf8");
+    expect(server).toMatch(/role: z\.enum\(MEDIA_ROLES\)\.optional\(\)/);
+  });
+
+  it("the connector no longer offers the removed render, design, reel-draft and voiceover tools", () => {
+    const server = readFileSync(new URL("../lib/mcp/server.ts", import.meta.url), "utf8");
+    const tools = [...server.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    for (const gone of [
+      "render_graphic",
+      "render_carousel",
+      "list_templates",
+      "list_palettes",
+      "list_styles",
+      "get_designs",
+      "create_reel_draft",
+      "update_reel_draft",
+      "get_reel_draft",
+      "list_reel_drafts",
+      "attach_reel",
+      "list_voices",
+      "create_voiceover",
+    ]) {
+      expect(tools, gone).not.toContain(gone);
+    }
+    for (const kept of ["get_post", "update_post", "create_post", "list_media", "find_reel"]) expect(tools, kept).toContain(kept);
+    // Their Convex functions are gone with them; the media readers stay.
+    const functions = Object.keys(mcpModule);
+    for (const gone of ["renderGraphic", "renderCarousel", "getDesigns", "createReelDraft", "updateReelDraft", "getReelDraft", "listReelDrafts", "attachReel", "listVoices", "createVoiceover"]) {
+      expect(functions, gone).not.toContain(gone);
+    }
+    for (const kept of ["getPost", "listMedia", "findReel"]) expect(functions, kept).toContain(kept);
   });
 });
 
@@ -668,22 +655,21 @@ describe("story video length", () => {
     expect(storyProblem([{ kind: "image", url: STORY_IMG, width: 1080, height: 1920, durationSec: 99 }])).toBeNull();
   });
 
-  it("a registered reel keeps its length, and a story over 60 s is refused on edit and approval (also over MCP)", async () => {
+  it("an uploaded post video keeps its length, and a story over 60 s is refused on edit and approval (also over MCP)", async () => {
     const env = await setup();
-    const listingId = await listing(env);
-    const slug = (await env.t.run((ctx) => ctx.db.get(listingId)))!.slug;
-    const key = `social/${slug}/${slug}-reel-long000001.mp4`;
-    const { mediaId, url } = await env.admin.mutation(api.voiceover.registerReel, { key, size: 2_000_000, width: 1080, height: 1920, durationSec: 60.437 });
+    const key = "social/uploads/paper-weather-video-long000001.mp4";
+    const { mediaId, url } = await env.admin.mutation(api.media.registerSocialVideo, { key, size: 2_000_000, width: 1080, height: 1920, durationSec: 60.437 });
+    expect(url).toBe(`${R2}/${key}`);
     expect((await env.t.run((ctx) => ctx.db.get(mediaId)))!.durationSec).toBe(60.44);
-    const long = { kind: "video" as const, url, role: "reel" };
+    const long = { kind: "video" as const, url, role: "video" };
 
-    // The Studio (Reels → Post as story) and MCP both go through editPost.
+    // The Studio (Create, the post sheet's Upload video) and MCP both go through editPost.
     await expect(env.admin.mutation(api.social.create, { kind: "custom", placement: "story", media: [long], captions: { instagram: "IG" } })).rejects.toThrow(
       /3 to 60 seconds.*60\.4 s/,
     );
     const story = await env.t.mutation(api.mcp.createPost, { token: env.token, kind: "custom", placement: "story", captions: { instagram: "IG" } });
     await expect(env.t.mutation(api.mcp.updatePost, { token: env.token, id: story.id, media: [long] })).rejects.toThrow(/3 to 60 seconds/);
-    // A feed reel of that length is fine, but it can't become a story.
+    // A feed video of that length is fine, but it can't become a story.
     const feed = await env.admin.mutation(api.social.create, { kind: "custom", media: [long], captions: { instagram: "IG" } });
     expect(feed.media).toHaveLength(1);
     await expect(env.admin.mutation(api.social.update, { id: feed.id, placement: "story" })).rejects.toThrow(/3 to 60 seconds/);
@@ -691,12 +677,12 @@ describe("story video length", () => {
     await env.t.run((ctx) => ctx.db.patch(story.id, { media: [long] }));
     await expect(env.admin.mutation(api.social.publish, { id: story.id })).rejects.toThrow(/3 to 60 seconds/);
 
-    // A 45-second reel makes a story.
-    const short = await env.admin.mutation(api.voiceover.registerReel, { key: `social/${slug}/${slug}-reel-short00002.mp4`, size: 1_000_000, width: 1080, height: 1920, durationSec: 45 });
+    // A 45-second video makes a story.
+    const short = await env.admin.mutation(api.media.registerSocialVideo, { key: "social/uploads/paper-weather-video-short00002.mp4", size: 1_000_000, width: 1080, height: 1920, durationSec: 45 });
     const ok = await env.admin.mutation(api.social.create, { kind: "custom", placement: "story", media: [{ kind: "video", url: short.url }], captions: { instagram: "IG" } });
     expect(ok.placement).toBe("story");
     // Nonsense lengths aren't stored.
-    const odd = await env.admin.mutation(api.voiceover.registerReel, { key: `social/${slug}/${slug}-reel-odd0000003.mp4`, size: 10, durationSec: -4 });
+    const odd = await env.admin.mutation(api.media.registerSocialVideo, { key: "social/uploads/paper-weather-video-odd0000003.mp4", size: 10, durationSec: -4 });
     expect((await env.t.run((ctx) => ctx.db.get(odd.mediaId)))!.durationSec).toBeUndefined();
   });
 

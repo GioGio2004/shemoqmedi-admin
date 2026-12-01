@@ -16,9 +16,6 @@ const isPublicRoute = createRouteMatcher([
 
 const isApiRoute = createRouteMatcher(["/api/(.*)", "/trpc/(.*)"]);
 
-// API routes that check access themselves (an admin session or a server key).
-const isSelfCheckedApi = createRouteMatcher(["/api/graphics", "/api/graphics/(.*)"]);
-
 /** Our own sign-in page (not Clerk's hosted one), then back to where it was. */
 function signIn(req: NextRequest) {
   const url = new URL("/sign-in", req.url);
@@ -50,7 +47,7 @@ export default clerkMiddleware(async (auth, req) => {
     return NextResponse.rewrite(new URL(route.path, req.url));
   }
 
-  if (isPublicRoute(req) || isSelfCheckedApi(req)) return;
+  if (isPublicRoute(req)) return;
 
   // API routes answer 401/404 instead of redirecting.
   if (isApiRoute(req)) {

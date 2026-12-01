@@ -4,9 +4,8 @@
 // token, and runs only for platform admins (lib/mcpAuth.ts). These are the
 // social desk's hands: read listings, awards and studios; write, approve,
 // publish, schedule and retry posts (feed posts and stories); see the
-// connected channels (never their tokens); render graphics and voiceovers and
-// find past renders and reels; draft reels for the Studio's reel editor (Claude
-// writes the recipe, Giorgi renders it); email studios; broadcast to an audience;
+// connected channels (never their tokens); find uploaded images and videos;
+// email studios; broadcast to an audience;
 // and run the listing desk (draft listing copy for briefs Giorgi queued, see
 // convex/editorial.ts).
 //
@@ -26,12 +25,8 @@ import { fail, slugify } from "./lib/listingHelpers";
 import { mergeSocials, normalizeEmail } from "./lib/contacts";
 import { readPillars } from "./lib/scoring";
 import { TIER_NAMES } from "./lib/awards";
-import { folderOf, mediaDetails, mediaEntry, mediaEntryOf, mediaRole, roleOf } from "./lib/mediaEntry";
-import { mediaDetail } from "./lib/design";
-import { listingCopy, socialNetwork, socialPlacement, socialPostKind } from "./schema";
-import { reelDraftStatus } from "./lib/reel";
-import { draftSummary, draftView, insertDraft, patchDraft, resolveLooseRecipe, summarize, viewDraft } from "./reels";
-import { rowUrl } from "./lib/media";
+import { folderOf, mediaEntry, mediaEntryOf, mediaRole, roleOf } from "./lib/mediaEntry";
+import { listingCopy, socialPlacement, socialPostKind } from "./schema";
 import {
   countPosts,
   captionsValidator,
@@ -389,7 +384,7 @@ export const socialQueue = query({
   },
 });
 
-/** One post, with `mediaDetails`: each media item's size and design recipe (to edit a graphic: re-render from it). */
+/** One post, with `mediaDetails`: each media item's size (and, for a Studio mockup, the screenshot it was made from). */
 export const getPost = query({
   args: { token, id: v.id("socialPosts") },
   returns: postDetailView,
@@ -540,59 +535,7 @@ export const listChannels = action({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Graphics and voiceovers (graphics.ts, voiceover.ts)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** One graphic (JPEG on ImageKit): graphics.render. */
-export const renderGraphic = action({
-  args: {
-    token,
-    template: v.string(),
-    format: v.string(),
-    palette: v.string(),
-    fields: v.optional(v.record(v.string(), v.string())),
-    imageUrls: v.optional(v.array(v.string())),
-    glass: v.optional(v.string()),
-    style: v.optional(v.string()),
-  },
-  returns: v.object({ url: v.string(), mediaId: v.id("media"), width: v.number(), height: v.number() }),
-  handler: async (ctx, { token, ...args }): Promise<{ url: string; mediaId: Id<"media">; width: number; height: number }> => {
-    await ctx.runQuery(internal.mcp.checkToken, { token });
-    return await ctx.runAction(internal.graphics.render, args);
-  },
-});
-
-/** The storytelling carousel of a listing (or of facts): graphics.renderCarousel. */
-export const renderCarousel = action({
-  args: {
-    token,
-    listingSlug: v.optional(v.string()),
-    facts: v.optional(v.record(v.string(), v.string())),
-    palette: v.string(),
-    style: v.optional(v.string()),
-    story: v.optional(
-      v.object({
-        chips: v.optional(v.array(v.string())),
-        notes: v.optional(v.array(v.string())),
-        cta: v.optional(v.string()),
-        glass: v.optional(v.string()),
-        shots: v.optional(v.array(v.string())),
-        mobile: v.optional(v.string()),
-      }),
-    ),
-  },
-  returns: v.object({ urls: v.array(v.string()), mediaIds: v.array(v.id("media")), slides: v.array(v.string()) }),
-  handler: async (ctx, { token, listingSlug, ...args }): Promise<{ urls: string[]; mediaIds: Id<"media">[]; slides: string[] }> => {
-    await ctx.runQuery(internal.mcp.checkToken, { token });
-    const listingId: Id<"listings"> | undefined = listingSlug
-      ? await ctx.runQuery(internal.mcp.listingIdBySlug, { slug: listingSlug })
-      : undefined;
-    return await ctx.runAction(internal.graphics.renderCarousel, { ...args, listingId });
-  },
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Media: past renders, reels, screenshots (the media table)
+// Media: uploads, mockups, reels, screenshots (the media table)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export { folderOf, roleOf };
@@ -629,20 +572,6 @@ export const listMedia = query({
   },
 });
 
-/** At most this many URLs per getDesigns call. */
-const DESIGNS_MAX = 50;
-
-/** Size and design recipe of each URL, in order (nulls for a file we don't hold, or a render from before recipes). */
-export const getDesigns = query({
-  args: { token, urls: v.array(v.string()) },
-  returns: v.array(mediaDetail),
-  handler: async (ctx, { token, urls }) => {
-    await requireTokenAdmin(ctx, token);
-    if (urls.length > DESIGNS_MAX) fail(`At most ${DESIGNS_MAX} URLs at once.`);
-    return await mediaDetails(ctx, urls);
-  },
-});
-
 /** The newest reel registered for a listing (R2 social/<slug>/…-reel-….mp4), or null. */
 export const findReel = query({
   args: { token, listingSlug: v.string() },
@@ -651,8 +580,8 @@ export const findReel = query({
     await requireTokenAdmin(ctx, token);
     const listing = await listingBySlug(ctx, listingSlug);
     // R2 rows use the object key as fileId, so the listing's social folder is a
-    // range of by_fileId. The folder is the slug as socialKey writes it
-    // (slugified, at most 60 characters), not always the listing's own slug.
+    // range of by_fileId. The folder is the listing's slug, slugified (at most
+    // 60 characters), as the reel uploads name it; not always the slug itself.
     const folder = `social/${slugify(listing.slug)}`;
     const rows = await ctx.db
       .query("media")
@@ -660,171 +589,6 @@ export const findReel = query({
       .take(500);
     const reels = rows.filter((row) => !row.invalid && roleOf(row) === "reel").sort((a, b) => b.createdAt - a.createdAt);
     return reels[0] ? mediaEntryOf(reels[0]) : null;
-  },
-});
-
-type VoiceList = {
-  voices: { name: string; voiceId: string; description?: string; previewUrl?: string }[];
-  wordsPerSecond: number;
-  video?: { title: string; videoUrl: string; durationSec: number; targetWords: number };
-};
-
-/** The narrators; with a listing, also its preview's length and the word budget. */
-export const listVoices = action({
-  args: { token, listingSlug: v.optional(v.string()) },
-  returns: v.object({
-    voices: v.array(
-      v.object({ name: v.string(), voiceId: v.string(), description: v.optional(v.string()), previewUrl: v.optional(v.string()) }),
-    ),
-    wordsPerSecond: v.number(),
-    video: v.optional(v.object({ title: v.string(), videoUrl: v.string(), durationSec: v.number(), targetWords: v.number() })),
-  }),
-  handler: async (ctx, { token, listingSlug }): Promise<VoiceList> => {
-    await ctx.runQuery(internal.mcp.checkToken, { token });
-    const list: VoiceList = await ctx.runAction(internal.voiceover.listVoices, {});
-    if (!listingSlug) return list;
-    const listingId: Id<"listings"> = await ctx.runQuery(internal.mcp.listingIdBySlug, { slug: listingSlug });
-    const info: { title: string; videoUrl: string; durationSec: number; targetWords: number } = await ctx.runAction(
-      internal.voiceover.videoInfo,
-      { listingId },
-    );
-    return { ...list, video: { title: info.title, videoUrl: info.videoUrl, durationSec: info.durationSec, targetWords: info.targetWords } };
-  },
-});
-
-/** Voices a script for a listing (spends ElevenLabs credits): voiceover.create. */
-export const createVoiceover = action({
-  args: { token, listingSlug: v.string(), script: v.string(), voice: v.string() },
-  returns: v.object({ audioUrl: v.string(), durationSec: v.number(), narrationId: v.id("reelAudio") }),
-  handler: async (ctx, { token, listingSlug, script, voice }): Promise<{ audioUrl: string; durationSec: number; narrationId: Id<"reelAudio"> }> => {
-    await ctx.runQuery(internal.mcp.checkToken, { token });
-    const listingId: Id<"listings"> = await ctx.runQuery(internal.mcp.listingIdBySlug, { slug: listingSlug });
-    return await ctx.runAction(internal.voiceover.create, { listingId, script, voice });
-  },
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Reel drafts (convex/reels.ts, docs/reel-editor.md). Claude writes the
-// recipe; the Studio renders it in the browser when Giorgi opens it.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** A reel draft from a (loose) recipe: status "ready", Giorgi gets a push to open and render it. */
-export const createReelDraft = mutation({
-  args: {
-    token,
-    recipe: v.any(),
-    title: v.optional(v.string()),
-    note: v.optional(v.string()),
-    postId: v.optional(v.id("socialPosts")),
-  },
-  returns: draftView,
-  handler: async (ctx, { token, recipe, ...rest }) => {
-    const user = await requireTokenAdmin(ctx, token);
-    const full = await resolveLooseRecipe(ctx, recipe);
-    const id = await insertDraft(ctx, { ...rest, recipe: full, createdBy: "claude", userId: user._id });
-    return await viewDraft(ctx, (await ctx.db.get(id))!);
-  },
-});
-
-/** Changes a draft: a new recipe replaces the old one whole and makes it "ready" again (needs a new render). */
-export const updateReelDraft = mutation({
-  args: {
-    token,
-    id: v.id("reelDrafts"),
-    recipe: v.optional(v.any()),
-    title: v.optional(v.string()),
-    note: v.optional(v.string()),
-    postId: v.optional(v.union(v.id("socialPosts"), v.null())),
-  },
-  returns: draftView,
-  handler: async (ctx, { token, id, recipe, ...rest }) => {
-    await requireTokenAdmin(ctx, token);
-    const full = recipe === undefined ? undefined : await resolveLooseRecipe(ctx, recipe);
-    await patchDraft(ctx, id, { ...rest, recipe: full }, "claude");
-    return await viewDraft(ctx, (await ctx.db.get(id))!);
-  },
-});
-
-export const getReelDraft = query({
-  args: { token, id: v.id("reelDrafts") },
-  returns: draftView,
-  handler: async (ctx, { token, id }) => {
-    await requireTokenAdmin(ctx, token);
-    const d = await ctx.db.get(id);
-    if (!d) fail("Reel draft not found.");
-    return await viewDraft(ctx, d);
-  },
-});
-
-export const listReelDrafts = query({
-  args: { token, status: v.optional(reelDraftStatus), limit: v.optional(v.number()) },
-  returns: v.array(draftSummary),
-  handler: async (ctx, { token, status, limit }) => {
-    await requireTokenAdmin(ctx, token);
-    const n = Math.min(Math.max(Math.floor(limit ?? 20), 1), 100);
-    const rows = status
-      ? await ctx.db.query("reelDrafts").withIndex("by_status", (q) => q.eq("status", status)).order("desc").take(n)
-      : await ctx.db.query("reelDrafts").withIndex("by_updated").order("desc").take(n);
-    return await Promise.all(rows.map((d) => summarize(ctx, d)));
-  },
-});
-
-/**
- * Puts a draft's rendered reel into a post (update_post rules: a story needs
- * a 9:16 reel of 3-60 s; editing an approved/scheduled/failed post sends it
- * back to waiting). Default: the reel becomes the post's only media;
- * replaceIndex swaps one item; keepOthers puts it first and keeps the rest
- * (refused when the post already has 10 items or this reel).
- * Never publishes.
- */
-export const attachReel = mutation({
-  args: {
-    token,
-    postId: v.id("socialPosts"),
-    draftId: v.id("reelDrafts"),
-    replaceIndex: v.optional(v.number()),
-    keepOthers: v.optional(v.boolean()),
-    networks: v.optional(v.array(socialNetwork)),
-  },
-  returns: postView,
-  handler: async (ctx, { token, postId, draftId, replaceIndex, keepOthers, networks }) => {
-    await requireTokenAdmin(ctx, token);
-    const draft = await ctx.db.get(draftId);
-    if (!draft) fail("Reel draft not found.");
-    const row = draft.mediaId ? await ctx.db.get(draft.mediaId) : null;
-    if (draft.status !== "rendered" || !row || row.invalid) {
-      fail(
-        draft.mediaId && draft.status !== "rendered"
-          ? "This reel changed since its last render. Ask Giorgi to open it in the Studio (Reels) and render it again."
-          : "This reel is not rendered yet. Ask Giorgi to open it in the Studio (Reels) and render it.",
-      );
-    }
-    const post = await ctx.db.get(postId);
-    if (!post) fail("Post not found.");
-    const item = { kind: "video" as const, url: rowUrl(row), role: "reel", ...(networks?.length ? { networks } : {}) };
-    const current = post.media ?? [];
-    let media;
-    if (replaceIndex !== undefined) {
-      const i = Math.floor(replaceIndex);
-      if (!(i >= 0 && i < current.length)) fail(`The post has ${current.length} media items: replaceIndex is 0-${Math.max(0, current.length - 1)}.`);
-      const old = current[i];
-      media = current.map((m, j) => (j === i ? { ...item, networks: networks?.length ? networks : old.networks } : m));
-    } else if (keepOthers) {
-      if (current.some((m) => m.url === item.url)) fail("This reel is already in the post. Use replaceIndex to move or change it.");
-      if (current.length >= 10) fail(`The post has ${current.length} media items, the most it can have. Use replaceIndex to swap one for the reel.`);
-      media = [item, ...current];
-    } else {
-      media = [item];
-    }
-    const clean = media.map((m) => ({
-      kind: m.kind,
-      url: m.url,
-      ...(m.role ? { role: m.role } : {}),
-      ...(m.networks?.length ? { networks: m.networks } : {}),
-    }));
-    await editPost(ctx, postId, { media: clean });
-    await ctx.db.patch(draftId, { postId });
-    return await viewPost(ctx, (await ctx.db.get(postId))!);
   },
 });
 

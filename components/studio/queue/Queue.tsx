@@ -114,7 +114,7 @@ export function Queue({ initialTab, postId }: { initialTab: QueueTab; postId: st
             </div>
           }
         >
-          <PostDetail id={detail.id} initial={detail.initial} open={detail.open} from={detail.from} now={now} channels={channels} onClose={closePost} />
+          <PostDetail id={detail.id} initial={detail.initial} open={detail.open} from={detail.from} now={now} channels={channels} onClose={closePost} onDeleted={dropPost} />
         </ErrorBoundary>
       )}
 

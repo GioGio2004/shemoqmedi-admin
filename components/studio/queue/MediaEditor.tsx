@@ -1,15 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
 import { showAlert, showError } from "@/components/admin/Alerts";
-import { editResetText as resetText } from "@/lib/studio/postEdit";
+import { uploadPostVideo } from "@/lib/studio/postVideo";
 import type { PostActions } from "@/lib/studio/queue";
-import { draftMadeFromVideo, newReelHref, reelAction, reelEditorHref, reelOffers, recipeFromVideo, reelTitleFor } from "@/lib/studio/reelPost";
 import { useMedia } from "../hooks";
 import { AlertIcon, PlusIcon, ReelIcon, TrashIcon } from "../icons";
 import { Lightbox } from "../Lightbox";
@@ -17,42 +13,40 @@ import { ikUrl } from "../media";
 import { ConfirmSheet, Segmented, SheetError, Skel } from "../ui";
 import { EarlierGlyph, GripGlyph, LaterGlyph, PlayGlyph } from "./glyphs";
 import {
-  addHref,
   addProblem,
   appendItems,
-  carouselSet,
   cleanItem,
-  editHref,
-  editLabel,
+  editResetText as resetText,
   itemKeys,
   itemNotes,
   itemTitle,
+  mockupLabel,
   moveItem,
   optimisticDetail,
   removeItem,
   removeNote,
   replaceItem,
+  storyItemProblem,
   storySwitch,
   type MediaItem,
   type Picked,
   type PostDetailData,
 } from "./mediaEdit";
+import { MockupSheet } from "./MockupSheet";
 import { PickSheet, type PickMode } from "./PickSheet";
-import { ReelOffers } from "./ReelOffers";
 
 type Edit = { media?: MediaItem[]; placement?: "feed" | "story" };
 type Ask = { title: string; body: ReactNode; label: string; edit: Edit; base: string[]; picked: Picked[]; done: string };
 
-/** Sizes and recipes of the files being saved, by URL, for the optimistic copy of the post (known before the server answers). */
+/** Sizes and mockup recipes of the files being saved, by URL, for the optimistic copy of the post (known before the server answers). */
 const saving = new Map<string, Picked>();
 
 /**
  * The post sheet's media editor (docs/post-editing.md): each image or video
- * with Open, Edit design (Create in edit mode), Edit reel / Make a reel (the
- * reel editor, docs/reel-editor.md section 6), Replace, Move earlier / later
- * (or drag, with a mouse), Remove; Add: a new design, a new reel, listing
- * screenshots, recent renders or an image from the device; renders of this
- * post's reels that aren't in it yet; the Feed / Story switch. Every
+ * with Open, Put in a scene / Edit mockup (the Cover tool, MockupSheet),
+ * Replace, Move earlier / later (or drag, with a mouse), Remove; Add: listing
+ * screenshots, recent pictures or an image from the device, and Upload
+ * video; the Feed / Story switch. Every
  * change saves at once through social.update with the whole media list (and
  * the list it was made from, so an edit over a newer version is refused),
  * shown at once (optimistic). A change to an approved, scheduled or failed
@@ -89,16 +83,16 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
   const moveBtns = useRef(new Map<string, HTMLButtonElement>());
   const refocus = useRef<{ type: "move"; key: string; dir: "earlier" | "later" } | { type: "remove"; index: number } | null>(null);
   const mouse = useMedia("(pointer: fine)");
-  const router = useRouter();
-  const openFromMedia = useMutation(api.reels.openFromMedia);
-  const createReel = useMutation(api.reels.create);
-  // Reel drafts, to offer renders made for this post (or of its reels) that aren't in it yet.
-  const drafts = useQuery(api.reels.list, actions.edit && detail ? { limit: 100 } : "skip");
-  // The item whose reel is opening in the editor (a draft is found or made first).
-  const [opening, setOpening] = useState<number | null>(null);
+  const videoUploadUrl = useAction(api.media.socialVideoUploadUrl);
+  const registerVideo = useMutation(api.media.registerSocialVideo);
+  const videoInput = useRef<HTMLInputElement>(null);
+  // What the video upload is doing ("Converting 40%"), while it runs.
+  const [uploading, setUploading] = useState<string | null>(null);
+  // The picture open in the Cover tool.
+  const [mock, setMock] = useState<{ open: boolean; index: number }>({ open: false, index: 0 });
 
   const editable = actions.edit && !!detail;
-  const off = locked || busy || opening !== null;
+  const off = locked || busy || uploading !== null;
 
   /** Saves the edit; throws (after showing it) so a confirm sheet stays open with the reason. */
   async function apply(edit: Edit, base: string[], picked: Picked[], done: string) {
@@ -153,37 +147,24 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
   const instagram = !!detail?.captions.instagram?.trim();
   const tooMany = detail ? addProblem(media.length, story) : null;
   const keys = itemKeys(media);
-  const offers = detail && actions.edit ? reelOffers(detail.id, media, details, drafts) : [];
 
-  /**
-   * Edit reel: the draft behind this reel (or a new one from its recipe);
-   * Make a reel: the draft already made from this video for this post, else a
-   * new draft with this video as its one clip. Then the reel
-   * editor, from this post and item: its render can replace this item.
-   */
-  async function openReel(i: number) {
-    if (!detail || off) return;
-    const m = media[i];
-    const d = details[i];
-    const act = reelAction(m, d);
-    if (!act) return;
-    setOpening(i);
+  /** Upload video: sent to R2 (converted to MP4 here when it has to be), then added to the post. */
+  async function addVideo(file: File | undefined) {
+    if (!file || !detail) return;
     setError(null);
+    setHint(null);
     try {
-      let id: Id<"reelDrafts"> | null;
-      if (act.type === "edit") {
-        id = await openFromMedia({ url: m.url, postId: detail.id });
-        if (!id) throw new Error("This video has no reel recipe now. Use Make a reel instead.");
-      } else {
-        id =
-          draftMadeFromVideo(drafts, detail.id, m.url)?.id ??
-          (await createReel({ recipe: recipeFromVideo(m, d, detail), title: reelTitleFor(detail), postId: detail.id })).id;
-      }
-      router.push(reelEditorHref(id, { postId: detail.id, item: i }));
+      setUploading("Reading the video…");
+      const v = await uploadPostVideo(file, detail.listing?.slug ?? "post", videoUploadUrl, (args) => registerVideo(args), setUploading);
+      const pick: Picked = { kind: "video", url: v.url, role: "video", width: v.width, height: v.height, durationSec: v.durationSec };
+      const problem = story ? storyItemProblem(pick) : null;
+      if (problem) throw new Error(problem);
+      change({ media: appendItems(media, [pick]) }, "Video added.", undefined, [pick]);
     } catch (err) {
       showError(err);
       setError(err);
-      setOpening(null);
+    } finally {
+      setUploading(null);
     }
   }
 
@@ -249,10 +230,6 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
     setPick(null);
   }
 
-  const noLink = (e: React.MouseEvent) => {
-    if (off) e.preventDefault();
-  };
-
   const section = !actions.edit ? null : (
     <section className="st-queue-sec" aria-labelledby={`${uid}-h`}>
       <div className="st-sec-head">
@@ -297,16 +274,14 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
           </div>
         </div>
       ) : media.length === 0 ? (
-        <p className="st-note">{story ? "No picture yet: add one 9:16 image or video." : "No pictures yet. Add a design, screenshots or an image."}</p>
+        <p className="st-note">{story ? "No picture yet: add one 9:16 image or video." : "No pictures yet. Add pictures or a video."}</p>
       ) : (
         <ol className="st-inset st-qm-list" aria-label="Media in posting order" aria-busy={busy || undefined}>
           {media.map((m, i) => {
             const d = details[i];
             const name = itemTitle(m, d);
             const notes = itemNotes(m, d, { instagram, story });
-            const label = editLabel(m, d);
-            const reel = reelAction(m, d);
-            const set = d?.design?.kind === "carousel" ? carouselSet(details, i).length : 0;
+            const label = mockupLabel(m, d);
             const dragging = drag?.from === i;
             const over = drag && drag.over === i && drag.from !== i ? (drag.from < i ? "after" : "before") : undefined;
             return (
@@ -366,21 +341,10 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
                   </span>
                 )}
                 <div className="st-qm-acts">
-                  {reel && (
-                    <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => openReel(i)} disabled={off} data-busy={opening === i || undefined}>
-                      {reel.label}
-                    </button>
-                  )}
                   {label && (
-                    <Link
-                      className="st-btn st-btn-ghost st-btn-sm"
-                      href={editHref(detail.id, i)}
-                      onClick={noLink}
-                      aria-disabled={off || undefined}
-                      aria-label={set > 1 ? `${label}: all ${set} slides` : undefined}
-                    >
+                    <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setMock({ open: true, index: i })} disabled={off}>
                       {label}
-                    </Link>
+                    </button>
                   )}
                   <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setPick({ type: "replace", index: i })} disabled={off}>
                     Replace
@@ -423,32 +387,35 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
         </ol>
       )}
 
-      {detail && offers.length > 0 && (
-        <ReelOffers
-          offers={offers}
-          count={media.length}
-          story={story}
-          off={off}
-          onReplace={(index, pick) => change({ media: replaceItem(media, index, pick) }, "Replaced with the new render.", undefined, [pick])}
-          onAdd={(pick) => change({ media: appendItems(media, [pick]) }, "Reel added.", undefined, [pick])}
-        />
-      )}
-
       {detail && (
         <div className="st-qm-add">
           {tooMany ? (
             <p className="st-note">{tooMany}</p>
           ) : (
             <>
-              <Link className="st-btn st-btn-ghost st-btn-sm" href={addHref(detail.id)} onClick={noLink} aria-disabled={off || undefined}>
-                <PlusIcon size={17} /> New design
-              </Link>
-              <Link className="st-btn st-btn-ghost st-btn-sm" href={newReelHref(detail.id)} onClick={noLink} aria-disabled={off || undefined}>
-                <ReelIcon size={17} /> New reel
-              </Link>
               <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setPick({ type: "add" })} disabled={off}>
-                Add images
+                <PlusIcon size={17} /> Add pictures
               </button>
+              <input
+                ref={videoInput}
+                type="file"
+                accept="video/mp4,video/quicktime,video/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.currentTarget.files?.[0];
+                  addVideo(f).finally(() => {
+                    if (videoInput.current) videoInput.current.value = "";
+                  });
+                }}
+              />
+              <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => videoInput.current?.click()} disabled={off} data-busy={uploading !== null || undefined}>
+                <ReelIcon size={17} /> Upload video
+              </button>
+              {uploading && (
+                <span className="st-note" role="status">
+                  {uploading}
+                </span>
+              )}
             </>
           )}
         </div>
@@ -476,6 +443,17 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
           resets={actions.editResets ? resetText(detail.status) : null}
           onClose={() => setPick(null)}
           onPick={(items) => picked(pick.mode, items)}
+        />
+      )}
+      {detail && (
+        <MockupSheet
+          open={mock.open}
+          onClose={() => setMock((m) => ({ ...m, open: false }))}
+          post={detail}
+          index={mock.index}
+          title={title}
+          resets={actions.editResets ? resetText(detail.status) : null}
+          onSave={(item) => apply({ media: replaceItem(media, mock.index, item) }, detail.media.map((m) => m.url), [item], "Picture saved.")}
         />
       )}
       {viewer && detail && (

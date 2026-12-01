@@ -52,8 +52,9 @@ import { ensureListingClaimUrl } from "./claimLinks";
 import { creatorPath, siteUrl, sitePath } from "./seo";
 import { pushAdmins } from "./push";
 import { studioUrl } from "../lib/hosts";
-import { mediaDetail } from "./lib/design";
-import { mediaDetails, rowByUrl } from "./lib/mediaEntry";
+import { mediaDetail, mediaDetails, rowByUrl } from "./lib/mediaEntry";
+import { mediaRow, mediaUrl, mockupInfo } from "./lib/media";
+import { AWARDS } from "./lib/taxonomy";
 
 export type SocialKind = Doc<"socialPosts">["kind"] & string;
 export type PostStatus = "waiting" | "approved" | "scheduled" | "sent" | "failed" | "rejected";
@@ -193,6 +194,12 @@ export const queueAward = internalMutation({
       .withIndex("by_award", (q) => q.eq("awardId", awardId))
       .first();
     if (existing) return null;
+    // Deleted in the Studio: it stays deleted.
+    const deleted = await ctx.db
+      .query("socialDeleted")
+      .withIndex("by_award", (q) => q.eq("awardId", awardId))
+      .first();
+    if (deleted) return null;
     const listing = await ctx.db.get(award.listingId);
     if (!listing) return null;
     const facts = await listingFacts(ctx, listing);
@@ -237,6 +244,12 @@ export const queueNewListings = internalMutation({
         .withIndex("by_listing_kind", (q) => q.eq("listingId", listing._id).eq("kind", "new_listing"))
         .first();
       if (existing) continue;
+      // Deleted in the Studio: it stays deleted.
+      const deleted = await ctx.db
+        .query("socialDeleted")
+        .withIndex("by_listing_kind", (q) => q.eq("listingId", listing._id).eq("kind", "new_listing"))
+        .first();
+      if (deleted) continue;
       const facts = await listingFacts(ctx, listing);
       await queuePost(ctx, {
         kind: "new_listing",
@@ -397,7 +410,7 @@ export const postView = v.object({
   id: v.id("socialPosts"),
   kind: socialPostKind,
   status: socialPostStatus,
-  listing: v.union(v.object({ slug: v.string(), title: v.string() }), v.null()),
+  listing: v.union(v.object({ id: v.id("listings"), slug: v.string(), title: v.string() }), v.null()),
   facts: v.any(),
   captions: captionsValidator,
   media: mediaValidator,
@@ -419,7 +432,7 @@ export const postView = v.object({
 /**
  * One post with what the Studio's editor and get_post need about its media:
  * `mediaDetails[i]` describes `media[i]` (its media row's id, size, video
- * length and design recipe; nulls for a file we don't hold).
+ * length and mockup recipe; nulls for a file we don't hold).
  */
 export const postDetailView = v.object({
   ...postView.fields,
@@ -440,7 +453,7 @@ export async function viewPost(ctx: QueryCtx, post: Doc<"socialPosts">) {
     id: post._id,
     kind: post.kind ?? "award",
     status: readStatus(post.status),
-    listing: listing ? { slug: listing.slug, title: listing.title } : null,
+    listing: listing ? { id: listing._id, slug: listing.slug, title: listing.title } : null,
     // Older award rows have only the one-line payload.
     facts: post.facts ?? (post.payload ? { legacy: post.payload } : null),
     captions: post.captions ?? {},
@@ -580,7 +593,7 @@ async function mediaListProblem(ctx: QueryCtx, media: MediaItem[]) {
       .take(10);
     if (rows.length === 0) continue;
     const row = await rowByUrl(ctx, m.url);
-    if (!row) return `Item ${n} failed the upload check (${m.url}). Upload or render it again.`;
+    if (!row) return `Item ${n} failed the upload check (${m.url}). Upload it again.`;
     if (row.kind !== m.kind) return `Item ${n} is ${row.kind === "video" ? "a video" : "an image"}, not ${m.kind === "video" ? "a video" : "an image"} (${m.url}).`;
   }
   return null;
@@ -918,6 +931,30 @@ export async function unschedulePost(ctx: MutationCtx, id: Id<"socialPosts">) {
   });
 }
 
+/**
+ * Deletes a post from the Studio for good, whatever its status (waiting,
+ * scheduled, sent, failed, rejected). A scheduled post's publish job is
+ * cancelled first; a post that is being published right now can't be deleted
+ * (the run would write to a missing row). What already went out stays on the
+ * networks: this removes the Studio's record only. Its pictures and videos
+ * stay stored (a listing's screenshots, files other posts may use).
+ *
+ * The database queues new-listing and award posts by itself (queueNewListings,
+ * queueAward): a deleted one is remembered in socialDeleted, so it is not
+ * queued again.
+ */
+export async function deletePost(ctx: MutationCtx, id: Id<"socialPosts">, by: Id<"users">) {
+  const post = await ctx.db.get(id);
+  if (!post) fail("Post not found.");
+  if (isPublishing(post)) fail("This post is being published right now; wait a few minutes, then delete it.");
+  await cancelJob(ctx, post);
+  const kind = post.kind ?? "award";
+  if ((kind === "new_listing" && post.listingId) || (kind === "award" && post.awardId)) {
+    await ctx.db.insert("socialDeleted", { kind, listingId: post.listingId, awardId: post.awardId, deletedBy: by, deletedAt: Date.now() });
+  }
+  await ctx.db.delete(id);
+}
+
 /** The latest sent posts, by when they went out (looked up among the newest 200 sent). */
 export async function recentSent(ctx: QueryCtx, limit: number) {
   const sent = await postsWithStatus(ctx, "sent", 200);
@@ -998,7 +1035,7 @@ export const retry = mutation({
   },
 });
 
-/** One post, with `mediaDetails` (sizes and design recipes of its media, in media order). */
+/** One post, with `mediaDetails` (sizes and mockup recipes of its media, in media order). */
 export const get = query({
   args: { id: v.id("socialPosts") },
   returns: postDetailView,
@@ -1092,6 +1129,101 @@ export const unschedule = mutation({
     await requireAdmin(ctx);
     await unschedulePost(ctx, id);
     return await viewById(ctx, id);
+  },
+});
+
+/** Deletes a post from the Studio for good (deletePost): any status, except while it is being published. */
+export const remove = mutation({
+  args: { id: v.id("socialPosts") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    const admin = await requireAdmin(ctx);
+    await deletePost(ctx, id, admin._id);
+    return null;
+  },
+});
+
+const siteImage = v.object({
+  url: v.string(),
+  role: v.union(v.literal("cover"), v.literal("screenshot")),
+  width: v.union(v.number(), v.null()),
+  height: v.union(v.number(), v.null()),
+  // A mockup cover (admin Cover tool): the screenshot it was made from, to put in another scene.
+  sourceUrl: v.union(v.string(), v.null()),
+});
+
+/**
+ * What the Studio's Create needs about one listed site: its texts (for the
+ * caption drafts), its pictures as they are now (cover first; a mockup cover
+ * also names its original screenshot), its preview video and its active
+ * awards, highest first (their slugs are the badge art's address).
+ */
+export const site = query({
+  args: { listingId: v.id("listings") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      id: v.id("listings"),
+      slug: v.string(),
+      title: v.string(),
+      studio: v.string(),
+      tagline: v.string(),
+      url: v.string(),
+      pageUrl: v.string(),
+      images: v.array(siteImage),
+      video: v.union(v.null(), v.object({ url: v.string(), width: v.union(v.number(), v.null()), height: v.union(v.number(), v.null()), durationSec: v.union(v.number(), v.null()) })),
+      awards: v.array(v.object({ slug: v.string(), tier: v.string(), name: v.string(), date: v.string() })),
+    }),
+  ),
+  handler: async (ctx, { listingId }) => {
+    await requireAdmin(ctx);
+    const listing = await ctx.db.get(listingId);
+    if (!listing) return null;
+    const ids = [listing.coverId, ...(listing.galleryIds ?? [])];
+    const images = (
+      await Promise.all(
+        ids.map(async (id, i) => {
+          if (!id) return null;
+          const url = await mediaUrl(ctx, id);
+          if (!url) return null;
+          const row = await mediaRow(ctx, id);
+          const mockup = await mockupInfo(ctx, id);
+          return {
+            url,
+            role: i === 0 ? ("cover" as const) : ("screenshot" as const),
+            width: row?.width ?? null,
+            height: row?.height ?? null,
+            sourceUrl: mockup?.sourceUrl ?? null,
+          };
+        }),
+      )
+    ).filter((x) => x !== null);
+    // The URL whichever store holds it (an older Convex-storage video has no media row, so no size).
+    const videoUrl = listing.videoId ? await mediaUrl(ctx, listing.videoId) : null;
+    const videoRow = listing.videoId ? await mediaRow(ctx, listing.videoId) : null;
+    const awards = (
+      await ctx.db
+        .query("awards")
+        .withIndex("by_listing", (q) => q.eq("listingId", listing._id))
+        .take(50)
+    ).filter((a) => a.status === "active");
+    const rank = (tier: string) => AWARDS.findIndex((a) => a.slug === tier);
+    return {
+      id: listing._id,
+      slug: listing.slug,
+      title: listing.title,
+      studio: listing.creditName,
+      tagline: listing.tagline,
+      url: listing.url,
+      pageUrl: `${siteUrl()}${sitePath(listing.slug)}`,
+      images,
+      video: videoUrl
+        ? { url: videoUrl, width: videoRow?.width ?? null, height: videoRow?.height ?? null, durationSec: videoRow?.durationSec ?? null }
+        : null,
+      awards: awards
+        .sort((a, b) => rank(a.tier) - rank(b.tier))
+        .map((a) => ({ slug: a.slug, tier: a.tier, name: TIER_NAMES[a.tier], date: a.date })),
+    };
   },
 });
 

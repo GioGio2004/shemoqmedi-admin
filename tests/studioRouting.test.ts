@@ -37,8 +37,8 @@ describe("the Studio host", () => {
   it("serves the shared paths as they are", () => {
     for (const path of [
       "/api/mcp",
-      "/api/graphics/assets?shot=x",
-      "/api/graphics/fonts/inter-400.woff",
+      "/api/push/test?x=1",
+      "/api/mcp/messages",
       "/api",
       "/sign-in",
       "/sign-in/factor-one",

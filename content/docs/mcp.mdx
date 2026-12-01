@@ -1,4 +1,4 @@
-The admin app hosts an MCP connector at `/api/mcp`. An admin adds it to Claude (the phone app, claude.ai or Claude Code), signs in with their Shemoqmedi account, and Claude can then work the social desk, the listing desk and outreach: read listings and awards, render graphics, write and publish posts, draft listing copy and email studios. Only admins get the tools. This page covers how sign-in works and every tool the connector exposes.
+The admin app hosts an MCP connector at `/api/mcp`. An admin adds it to Claude (the phone app, claude.ai or Claude Code), signs in with their Shemoqmedi account, and Claude can then work the social desk, the listing desk and outreach: read listings and awards, find uploaded pictures and videos, write and publish posts, draft listing copy and email studios. Only admins get the tools. This page covers how sign-in works and every tool the connector exposes.
 
 ## What MCP is
 
@@ -26,7 +26,7 @@ Labels used below:
 - **reads**: only reads data.
 - **writes**: changes data in our database, but nothing leaves the system.
 - **publishes**: posts to public social networks.
-- **sends**: sends email or uses a paid outside service.
+- **sends**: sends email.
 
 ### Account and overview
 
@@ -70,9 +70,9 @@ The same desk has a page in the admin at `/agent` (`app/agent/page.tsx`, `compon
 | Tool | What it does | Effect |
 | --- | --- | --- |
 | `social_queue` | Posts by status (default: waiting) with facts, captions and media | reads |
-| `get_post` | One post with per-network results and each media item's design recipe | reads |
+| `get_post` | One post with per-network results and `mediaDetails`: each media item's size and, for a mockup made in the Studio, the screenshot it came from and its scene settings | reads |
 | `create_post` | Starts a post (announcement, custom, or story) | writes |
-| `update_post` | Saves captions, media, publish time or note; never publishes. Editing an approved, scheduled or failed post sends it back to waiting | writes |
+| `update_post` | Saves captions, media, publish time or note; never publishes. `media` replaces the whole list. Editing an approved, scheduled or failed post sends it back to waiting | writes |
 | `approve_post` | Asks an admin to approve a waiting post (pending action); once approved it publishes now or at its publish time. A new-listing post also emails the studio | asks (**publishes**, **sends** after approval) |
 | `publish_post` | Asks to approve and publish in one step, now or at a given time | asks (**publishes**, **sends** after approval) |
 | `unschedule_post` | Takes a scheduled post back to waiting; cancels the publish | writes |
@@ -80,32 +80,16 @@ The same desk has a page in the admin at `/agent` (`app/agent/page.tsx`, `compon
 | `reject_post` | Drops a post with an optional reason | writes |
 | `list_channels` | Which networks are connected, token expiry, last error; picks up new tokens first | reads |
 
-### Graphics
+### Media
 
 | Tool | What it does | Effect |
 | --- | --- | --- |
-| `list_templates` | Graphic templates and formats | reads |
-| `list_palettes` | Colour palettes | reads |
-| `list_styles` | Visual styles (glass and flat styles) | reads |
-| `list_media` | Uploaded files newest first, to reuse | reads |
-| `get_designs` | The design recipe behind image or video URLs | reads |
-| `render_graphic` | Renders one JPEG, uploads it to ImageKit, returns a public URL | writes (file on ImageKit) |
-| `render_carousel` | Renders a listing's 6 to 8 slide carousel, uploads to ImageKit | writes (files on ImageKit) |
+| `list_media` | Uploaded files newest first, with URLs and sizes, to reuse in posts. Can be narrowed by kind, role or folder | reads |
+| `find_reel` | The latest reel (MP4) stored in a listing's own folder on R2, or nothing. A video uploaded in the Studio is not tied to a listing: find it with `list_media` | reads |
 
-### Reels and voice
+The connector cannot draw pictures or make videos. Giorgi makes the post pictures in the Studio (see the Studio page), or Claude attaches finished ones by their public URL with `update_post`. The connector cannot delete a post either; that is done in the Studio.
 
-| Tool | What it does | Effect |
-| --- | --- | --- |
-| `list_voices` | ElevenLabs narrators with samples; free | reads |
-| `create_voiceover` | Voices a script with ElevenLabs and stores the MP3 | **sends** (spends ElevenLabs credits) |
-| `find_reel` | A listing's latest finished reel | reads |
-| `create_reel_draft` | Saves a reel recipe for the Studio's reel editor; admins get a push | writes |
-| `update_reel_draft` | Replaces a draft's recipe; never publishes | writes |
-| `get_reel_draft` | One draft with status, recipe and problems | reads |
-| `list_reel_drafts` | Reel drafts, last changed first | reads |
-| `attach_reel` | Puts a rendered reel into a post as its video | writes |
-
-Claude cannot render video. The reel renders in the admin's browser when they open it in the Studio.
+The tools for rendering graphics and carousels, for templates, palettes and styles, for voiceovers and for reel drafts were removed on 2026-12-02, together with the old post styles and the reel editor.
 
 ### Email
 
@@ -163,7 +147,7 @@ Every tool call is logged in `mcpAudit`: the tool, a short summary of its argume
 | `app/api/mcp/route.ts` | The `/api/mcp` route (GET, POST, DELETE), 300 s max duration |
 | `lib/mcp/server.ts` | Tool registrations, Claude's instructions, `verifyToken` |
 | `lib/mcp/oauth.ts` | OAuth metadata, Clerk token check, `svc.` service credential |
-| `lib/mcp/catalog.ts` | Template, style and palette lists for the tool schemas |
+| `lib/mcp/teamTools.ts` | The guide and task tools |
 | `convex/mcp.ts` | The Convex function behind every tool |
 | `convex/pendingActions.ts` | The human gate: requests, Approve and Reject, the daily caps |
 | `lib/mcp/audit.ts`, `convex/lib/mcpAudit.ts` | The audit log wrapper and its redaction |

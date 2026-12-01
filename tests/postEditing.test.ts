@@ -1,21 +1,20 @@
 /// <reference types="vite/client" />
-// Editing a post after it was made (docs/post-editing.md): every render keeps
-// its design recipe on its media row, social.get / get_post / media.designs
-// read the recipes back, recent renders and listing media to add, and
-// social.update's media rules (whole-list replace, story and kind checks,
-// baseMedia, the back-to-waiting rule). fetch is mocked: nothing leaves the test.
+// Editing a post after it was made (docs/post-editing.md): social.get and the
+// MCP get_post describe each media item (size, and for a Studio mockup the
+// screenshot it was made from), the listing media to add, and social.update's
+// media rules (whole-list replace, story and kind checks, baseMedia, the
+// back-to-waiting rule). Making, deleting and listing post pictures is in
+// tests/studioPosts.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../convex/schema";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { SLIDES_CONTENT_TYPE, packSlides } from "../lib/graphics/render";
 import { mintServiceCredential } from "../convex/lib/tokens";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 
 const IK = "https://ik.imagekit.io/shemoqmedi";
-const ORIGIN = "https://admin.example.test";
 const HOUR = 60 * 60 * 1000;
 const STORY_IMG = `${IK}/social/graphics/story.jpg`;
 const FEED_IMG = `${IK}/social/graphics/feed.jpg`;
@@ -23,10 +22,11 @@ const SQUARE_IMG = `${IK}/social/graphics/square.jpg`;
 const SHOT = `${IK}/listings/paper/paper-cover.webp`;
 const LONG_VIDEO = `${IK}/listings/paper/paper-preview.mp4`;
 const TALL_OUTSIDE = "https://cdn.example/tall-phone.jpg";
+const MOCKUP_IMG = `${IK}/social/graphics/mockup.jpg`;
+/** How a Studio mockup was made (convex/lib/mockup.ts): the scene, its framing and the shape it was drawn in. */
+const SCENE = { scene: "laptop-float", zoom: 1.2, panX: 0.5, panY: 0.4, focusX: 0.5, focusY: 0, spill: true, format: "portrait" as const };
 
 beforeEach(() => {
-  vi.stubEnv("ADMIN_ORIGIN", ORIGIN);
-  vi.stubEnv("GRAPHICS_RENDER_KEY", "render-key-for-tests");
   vi.stubEnv("IMAGEKIT_PRIVATE_KEY", "private_test");
   vi.stubEnv("IMAGEKIT_PUBLIC_KEY", "public_test");
   vi.stubEnv("IMAGEKIT_URL_ENDPOINT", IK);
@@ -34,37 +34,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
-/** The admin app's render routes and ImageKit's upload API, faked (uploads land in the folder asked for). */
-function fakeServices() {
-  let uploads = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const req = new Request(input, init);
-      const url = new URL(req.url);
-      if (url.origin === ORIGIN && url.pathname === "/api/graphics") {
-        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { headers: { "Content-Type": "image/jpeg" } });
-      }
-      if (url.origin === ORIGIN && url.pathname === "/api/graphics/carousel") {
-        const names = ["hook", "site", "cta"];
-        const body = packSlides(names.map((n) => Buffer.from(`jpeg:${n}`)), names, { width: 1080, height: 1350, type: "image/jpeg" });
-        return new Response(new Uint8Array(body), { headers: { "Content-Type": SLIDES_CONTENT_TYPE } });
-      }
-      if (url.host === "upload.imagekit.io") {
-        const n = ++uploads; // before awaiting: slides upload at the same time
-        const form = await req.formData();
-        const folder = String(form.get("folder") ?? "/social/graphics").replace(/\/+$/, "");
-        const path = `${folder}/f${n}.jpg`;
-        return Response.json({ fileId: `file_${n}_abcdef`, url: `${IK}${path}`, filePath: path, size: 2048 });
-      }
-      return new Response("not found", { status: 404 });
-    }),
-  );
-}
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -125,173 +96,46 @@ async function listing(env: Env) {
   return { id, slug };
 }
 
-const designOf = (env: Env, url: string) =>
-  env.t.run(async (ctx) => (await ctx.db.query("media").withIndex("by_url", (q) => q.eq("url", url)).first())?.design);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Recipes
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("design recipes are recorded with every render", () => {
-  it("one graphic: the Studio's renderForPost and the MCP render_graphic", async () => {
-    const env = await setup();
-    fakeServices();
-    const studio = await env.admin.action(api.graphics.renderForPost, {
-      template: "award",
-      format: "square",
-      palette: "egypt",
-      fields: { title: "Floema", tier: "SOTD" },
-      imageUrls: [SHOT],
-    });
-    expect(await designOf(env, studio.urls[0])).toEqual({
-      kind: "graphic",
-      template: "award",
-      format: "square",
-      style: "glass", // the default, written out
-      palette: "egypt",
-      fields: { title: "Floema", tier: "SOTD" },
-      imageUrls: [SHOT],
-    });
-
-    const mcp = await env.t.action(api.mcp.renderGraphic, { token: env.token, template: "announcement", format: "story", palette: "night", style: "glass", glass: "liquid", fields: { headline: "News" } });
-    expect(await designOf(env, mcp.url)).toEqual({
-      kind: "graphic",
-      template: "announcement",
-      format: "story",
-      style: "glass",
-      palette: "night",
-      glass: "liquid",
-      fields: { headline: "News" },
-      imageUrls: [],
-    });
-  });
-
-  it("a carousel: every slide knows its set, place and inputs", async () => {
-    const env = await setup();
-    const { id: listingId, slug } = await listing(env);
-    fakeServices();
-    const out = await env.t.action(api.mcp.renderCarousel, {
-      token: env.token,
-      listingSlug: slug,
-      facts: { cta: "Go see it" },
-      palette: "moss",
-      style: "magazine",
-      story: { chips: ["The type"], notes: ["Big serif"], glass: "tint" },
-    });
-    expect(out.urls).toHaveLength(3);
-    const designs = await Promise.all(out.urls.map((u) => designOf(env, u)));
-    const setIds = new Set(designs.map((d) => (d?.kind === "carousel" ? d.setId : null)));
-    expect(setIds.size).toBe(1);
-    expect(designs.map((d) => (d?.kind === "carousel" ? [d.slideIndex, d.slideName, d.total] : null))).toEqual([
-      [0, "hook", 3],
-      [1, "site", 3],
-      [2, "cta", 3],
-    ]);
-    expect(designs[0]).toMatchObject({
-      kind: "carousel",
-      listingId,
-      palette: "moss",
-      style: "magazine",
-      facts: { cta: "Go see it" },
-      story: { chips: ["The type"], notes: ["Big serif"], glass: "tint" },
-    });
-
-    // The Studio's carousel (renderForPost carousel: true): fields are its facts, imageUrls its shots, style defaults to glass.
-    const studio = await env.admin.action(api.graphics.renderForPost, { template: "new_listing", format: "ig_portrait", palette: "house", carousel: true, listingId, fields: { quote: "Lovely" }, imageUrls: [SHOT] });
-    expect(await designOf(env, studio.urls[1])).toMatchObject({ kind: "carousel", listingId, style: "glass", facts: { quote: "Lovely" }, story: { shots: [SHOT] }, slideIndex: 1 });
-
-    // Rendered again from an MCP recipe: its chips and notes come along; glass and imageUrls win over the story's.
-    const again = await env.admin.action(api.graphics.renderForPost, {
-      template: "new_listing",
-      format: "ig_portrait",
-      palette: "moss",
-      style: "glass",
-      glass: "frost",
-      carousel: true,
-      listingId,
-      story: { chips: ["The type"], notes: ["Big serif"], glass: "tint", shots: ["https://elsewhere.example/old.jpg"] },
-      imageUrls: [SHOT],
-    });
-    expect(await designOf(env, again.urls[0])).toMatchObject({ story: { chips: ["The type"], notes: ["Big serif"], glass: "frost", shots: [SHOT] } });
-  });
-
-  it("media.designs reads recipes by URL, in order, for admins only; the MCP get_designs too", async () => {
-    const env = await setup();
-    const { slug } = await listing(env);
-    fakeServices();
-    const one = await env.t.action(api.mcp.renderGraphic, { token: env.token, template: "award", format: "ig_portrait", palette: "egypt", fields: { title: "Floema" } });
-    const car = await env.t.action(api.mcp.renderCarousel, { token: env.token, listingSlug: slug, palette: "egypt" });
-    const urls = [car.urls[2], "https://elsewhere.example/a.jpg", one.url, SHOT];
-
-    await expect(env.maker.query(api.media.designs, { urls })).rejects.toThrow(/admin/);
-    const got = await env.admin.query(api.media.designs, { urls });
-    expect(got.map((d) => d.url)).toEqual(urls);
-    expect(got[0]).toMatchObject({ kind: "image", width: 1080, height: 1350, design: { kind: "carousel", slideIndex: 2, listingSlug: slug } });
-    expect(got[1]).toEqual({ url: urls[1], mediaId: null, kind: null, width: null, height: null, durationSec: null, design: null });
-    expect(got[2]).toMatchObject({ mediaId: one.mediaId, design: { kind: "graphic", template: "award" } });
-    expect(got[3]).toMatchObject({ kind: "image", width: 1440, height: 900, design: null }); // a screenshot has no recipe
-    expect(await env.t.query(api.mcp.getDesigns, { token: env.token, urls })).toEqual(got);
-    await expect(env.admin.query(api.media.designs, { urls: Array(51).fill(SHOT) })).rejects.toThrow(/At most 50/);
-  });
-
-  it("an upload registered with media.registerSocial keeps a recipe when given one", async () => {
-    const env = await setup();
-    const file = { url: `${IK}/social/graphics/final_x.jpg`, fileId: "file_upload1", filePath: "/social/graphics/final_x.jpg", size: 300_000, width: 1080, height: 1350, contentType: "image/jpeg" };
-    const plain = await env.admin.mutation(api.media.registerSocial, file);
-    expect(await designOf(env, file.url)).toBeFalsy();
-    const design = { kind: "graphic" as const, template: "announcement", format: "ig_portrait", style: "swiss", palette: "paper", fields: { headline: "Hi" }, imageUrls: [] };
-    // Registering it again with its recipe adds the recipe (same row).
-    expect(await env.admin.mutation(api.media.registerSocial, { ...file, design })).toBe(plain);
-    expect(await designOf(env, file.url)).toEqual(design);
-  });
-});
-
-describe("recent renders", () => {
-  it("lists rendered and uploaded images newest first, with recipes, never screenshots, videos or invalid files", async () => {
-    const env = await setup();
-    const { slug } = await listing(env);
-    fakeServices();
-    const car = await env.t.action(api.mcp.renderCarousel, { token: env.token, listingSlug: slug, palette: "egypt" });
-    const one = await env.t.action(api.mcp.renderGraphic, { token: env.token, template: "award", format: "square", palette: "egypt" });
-    await env.t.run((ctx) => ctx.db.patch(car.mediaIds[0], { invalid: true }));
-
-    await expect(env.maker.query(api.media.recentRenders, {})).rejects.toThrow(/admin/);
-    const all = await env.admin.query(api.media.recentRenders, {});
-    expect(all[0]).toMatchObject({ url: one.url, role: "graphic", design: { kind: "graphic", template: "award" } });
-    expect(all.map((m) => m.url)).not.toContain(car.urls[0]);
-    expect(all.map((m) => m.url)).not.toContain(SHOT);
-    expect(all.every((m) => m.kind === "image" && (m.role === "graphic" || m.role === "carousel"))).toBe(true);
-    // Seeded graphics (no recipe) come last: they are the oldest.
-    expect(all.at(-1)!.design).toBeNull();
-
-    const slides = await env.admin.query(api.media.recentRenders, { role: "carousel" });
-    expect(slides.map((m) => m.url).sort()).toEqual(car.urls.slice(1).sort());
-    expect(await env.admin.query(api.media.recentRenders, { limit: 2 })).toHaveLength(2);
-  });
-});
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Posts
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("a post's media details", () => {
-  it("social.get and the MCP get_post give each media item's size and recipe, in media order", async () => {
+  it("social.get and the MCP get_post give each media item's size and mockup recipe, in media order", async () => {
     const env = await setup();
-    fakeServices();
-    const one = await env.t.action(api.mcp.renderGraphic, { token: env.token, template: "announcement", format: "ig_portrait", palette: "egypt", fields: { headline: "News" } });
+    // A mockup made in the Studio from the listing's cover: its row names the screenshot and the scene.
+    const mockupId = await env.t.run((ctx) =>
+      ctx.db.insert("media", {
+        kind: "image",
+        contentType: "image/jpeg",
+        size: 300_000,
+        createdAt: Date.now(),
+        fileId: "ik-mockup",
+        url: MOCKUP_IMG,
+        filePath: "/social/graphics/mockup.jpg",
+        width: 1440,
+        height: 1800,
+        mockupOf: env.listingCover,
+        mockup: SCENE,
+      }),
+    );
+    const outside = "https://elsewhere.example/a.jpg";
     const post = await env.t.mutation(api.mcp.createPost, {
       token: env.token,
       kind: "announcement",
       captions: { facebook: "FB" },
       media: [
         { kind: "image", url: FEED_IMG, role: "graphic" },
-        { kind: "image", url: one.url, role: "graphic", networks: ["instagram"] },
+        { kind: "image", url: MOCKUP_IMG, role: "mockup", networks: ["instagram"] },
+        { kind: "image", url: outside },
       ],
     });
     const viaMcp = await env.t.query(api.mcp.getPost, { token: env.token, id: post.id });
-    expect(viaMcp.mediaDetails.map((d) => d.url)).toEqual([FEED_IMG, one.url]);
-    expect(viaMcp.mediaDetails[0]).toMatchObject({ width: 1080, height: 1350, design: null });
-    expect(viaMcp.mediaDetails[1]).toMatchObject({ mediaId: one.mediaId, design: { kind: "graphic", fields: { headline: "News" } } });
+    expect(viaMcp.mediaDetails.map((d) => d.url)).toEqual([FEED_IMG, MOCKUP_IMG, outside]);
+    expect(viaMcp.mediaDetails[0]).toMatchObject({ kind: "image", width: 1080, height: 1350, mockup: null });
+    expect(viaMcp.mediaDetails[1]).toMatchObject({ mediaId: mockupId, width: 1440, height: 1800, mockup: { sourceUrl: SHOT, settings: SCENE } });
+    // A file we don't hold: nothing is known about it.
+    expect(viaMcp.mediaDetails[2]).toEqual({ url: outside, mediaId: null, kind: null, width: null, height: null, durationSec: null, mockup: null });
     expect(await env.admin.query(api.social.get, { id: post.id })).toEqual(viaMcp);
     expect(viaMcp.instagramProblem).toBeNull(); // no Instagram caption
   });

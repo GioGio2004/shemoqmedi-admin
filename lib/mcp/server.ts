@@ -6,37 +6,15 @@ import { z } from "zod";
 import { api } from "@/convex/_generated/api";
 import { THREADS_MAX, threadsLength } from "@/convex/lib/socialApi";
 import type { Id } from "@/convex/_generated/dataModel";
-import {
-  CAPTION_POSITIONS,
-  CAPTION_STYLES,
-  FITS,
-  LIMITS as REEL_LIMITS,
-  MOTIONS,
-  SOURCE_KINDS,
-  TEXT_POSITIONS,
-  TEXT_SIZES,
-  TEXT_STYLES,
-  TRANSITIONS,
-} from "@/lib/reel/recipe";
 import { auditTools } from "./audit";
 import { TEAM_INSTRUCTIONS, registerTeamTools } from "./teamTools";
 import { publicOrigin, serviceCredential, verifyOAuthToken } from "./oauth";
-import {
-  FORMAT_ENUM,
-  MEDIA_ROLE_ENUM,
-  PALETTE_DESCRIPTION,
-  STYLE_DESCRIPTION,
-  STYLE_ENUM,
-  TEMPLATE_ENUM,
-  paletteCatalog,
-  styleCatalog,
-  templateCatalog,
-} from "./catalog";
+import { MEDIA_ROLES } from "@/lib/mediaRoles";
 
 /**
  * The Shemoqmedi social desk connector: Giorgi's own Claude (the Claude app on
  * his phone, claude.ai or Claude Code) reads listings, awards and studios,
- * renders graphics and voiceovers, writes social posts and emails to studios,
+ * finds uploaded pictures and videos, writes social posts and emails to studios,
  * and asks for them to go out. Admins only. Access tokens of the networks
  * never reach this app.
  *
@@ -118,25 +96,14 @@ What the database does by itself: when an award is announced (Honorable Mention,
 
 Your daily loop when Giorgi asks "what's waiting?":
 1. social_queue (status waiting). For each post read its facts (get_post; get_listing for jury comments and more).
-2. Make the graphics. Always attach graphics, not only screenshots. For award and new-listing posts render the storytelling carousel (render_carousel with the listing's slug) and use its slides for Instagram, Facebook and LinkedIn (media items with networks ["instagram","facebook","linkedin"]); add the carousel's first (hook) slide once more with networks ["threads"] for Threads. For calls, roundups and announcements render one graphic (render_graphic) in ig_portrait or square: Instagram only takes images between 4:5 and 1.91:1, so story, reel_cover and link graphics get padded with white for Instagram (keep those for other networks via the media item's networks). Pick a style for each post (list_styles): glass is the frosted look over a blurred backdrop of the site; swiss, kinetic, magazine and bento are flat and render fast. Keep one style across a post's slides and vary styles between posts so the feed doesn't repeat itself; pass the same style to render_graphic and render_carousel. A preview video can go first instead when Giorgi wants a reel (voiceovers: list_voices, create_voiceover, then he builds the reel on the Studio's Reels page; or cut a fuller reel with create_reel_draft, see Reels below).
+2. The pictures. A post starts with the site's own pictures (its cover and screenshots; the cover is often already a photo mockup Giorgi made). You cannot make pictures here: Giorgi makes the post pictures in the Studio (Create: a screenshot in a photo-mockup scene, in the shape he picks, with the site's award badge when it won one) or adds finished ones. Pictures and videos made elsewhere and stored at a public https URL can be attached with update_post (list_media finds what is already uploaded). Instagram only takes images between 4:5 and 1.91:1; others are padded with white for Instagram. If a post would be better with a designed picture, say so and leave the pictures to him.
 3. Write captions for the networks that fit: instagram, facebook, threads, linkedin. Save captions and media with update_post.
-4. Show him every caption in full and the rendered image URLs it will use, then ask. Only call approve_post after he says yes to that exact post. If he asks for changes, edit and show again.
+4. Show him every caption in full and the image URLs it will use, then ask. Only call approve_post after he says yes to that exact post. If he asks for changes, edit and show again.
 5. approve_post never publishes by itself: it puts the post in Giorgi's pending actions, and he approves it with one tap in the Studio (Queue) or the admin (Social). Tell him it is waiting there. Once he approves, it publishes at once or at the post's publish time (publishAt) to every network that has a caption and a connected account. publish_post asks the same in one step (now, or at a time Giorgi gives); unschedule_post takes a scheduled post back to waiting. Editing a post after asking makes the request stale: ask again. Check list_channels when unsure what is connected. Afterwards get_post shows each network's result and link; a failed network can be sent again with retry_post (also waits for his approval; networks already sent are never sent twice).
 
-Editing a drafted post (Giorgi asks to change a post you or he made, e.g. "make the graphic darker", "change the headline", "swap the second slide"): never start over and never publish while editing.
-1. get_post. Its mediaDetails[i] describes media[i]: size and design, the recipe the graphic was rendered from (null for screenshots, uploads and renders made before recipes were kept). get_designs reads the recipe of any URL, e.g. from list_media.
-2. Change the recipe and render again with the same inputs plus the change. design.kind "graphic": render_graphic with its template, format, style, palette, glass, fields and imageUrls. design.kind "carousel": render_carousel with listingSlug (design.listingSlug), facts, palette, style and story; it renders the whole set again (a carousel's slides share design.setId; design.slideIndex is the slide's place in it). When design is null, rebuild it as best you can from the post's facts (template from the post kind, the listing's screenshot as the image) and tell Giorgi it is a redesign.
-3. update_post with the whole media list: the new URL in place of the old item (keep its role and networks), or the carousel's new slides in place of the old set (and the new hook slide for Threads). Keep every other item as it was. Captions stay unless he asked to change them.
-4. Show him the new image URLs and ask again. Editing an approved, scheduled or failed post sends it back to waiting (a scheduled publish is cancelled): say so before you change one, and only approve or publish after he says yes again.
+Editing a drafted post (Giorgi asks to change a post you or he made): never start over and never publish while editing. get_post shows it; its mediaDetails[i] describes media[i] (size, and for a mockup made in the Studio the screenshot it came from). Change captions, the order of the pictures or which pictures it uses with update_post, sending the whole media list (keep every other item, its role and networks as they were). You cannot redraw a picture: ask Giorgi to change it in the Studio. Editing an approved, scheduled or failed post sends it back to waiting (a scheduled publish is cancelled): say so before you change one, show him the result, and only approve or publish after he says yes again. Giorgi can delete any post in the Studio; you cannot.
 
-Reels (the Studio's reel editor): you can cut a reel yourself as a REEL RECIPE and Giorgi renders it. You cannot render video; the reel is rendered in his browser when he opens it in the Studio (studio.shemoqmedi.space/reels).
-1. Pick the clips: listing preview videos (source kind listingVideo with listingSlug), listing screenshots (kind screenshot with listingSlug and shot, 0 = cover) shown with a Ken Burns move, rendered graphics as title cards (kind graphic with the image url from render_graphic or list_media), and Giorgi's uploads (kind upload-video / upload-image with their url). Several listings can share one reel.
-2. For each clip choose what fits: trim (inSec/outSec, seconds of the source video), speed 0.5-2, how long a still shows (durationSec), motion, fit (fill crops to fill, blur fits it over a blurred copy, letterbox fits it on black), a short text overlay, and the transition into it (cut, crossfade, dipBlack, dipWhite, morph, slide*, push*) with its length. Defaults are fine for anything you leave out.
-3. Narration: write a script that fits the reel (about 2.5 words a second) as audio.voice.script with a narrator (list_voices). Giorgi voices it in the editor (it spends ElevenLabs credits, so he decides); or, after he approved the script, create_voiceover and pass its narrationId. Captions are made from the voice automatically.
-4. create_reel_draft with the recipe and a title (and the postId when it is for a post). Giorgi gets a push "Reel draft ready to render". Show him what you made (clips, texts, script) in a few lines. Change it with update_reel_draft (send the whole recipe from get_reel_draft with your changes).
-5. After he rendered it (get_reel_draft status "rendered"), attach_reel puts it in a post. Then show him and ask before asking for approval. Never approve or publish on your own.
-
-Stories: a post with placement "story" (set on create_post or update_post) is exactly one 9:16 image (render_graphic with format story, in any style) or video (find_reel finds a listing's latest reel). It goes to Instagram and the Facebook Page as a story; Threads and LinkedIn have no stories and are skipped. Stories show no text, so a short caption for instagram and/or facebook only picks where it goes. list_templates, list_palettes, list_styles and list_media help pick and reuse graphics.
+Stories: a post with placement \"story\" (set on create_post or update_post) is exactly one 9:16 image or video (list_media with kind video finds uploaded videos; find_reel finds a reel stored in a listing's folder). It goes to Instagram and the Facebook Page as a story; Threads and LinkedIn have no stories and are skipped. Stories show no text, so a short caption for instagram and/or facebook only picks where it goes.
 
 Voice and rules:
 - English only. Short, specific and warm; say what is good about the site in concrete terms (motion, typography, the idea). No hype words ("stunning", "game-changer", "mind-blowing"), no emoji walls (one or two at most), no engagement bait.
@@ -192,7 +159,7 @@ const media = z
     z.object({
       kind: z.enum(["image", "video"]),
       url: z.string().url().describe("Public https URL"),
-      role: z.string().max(40).optional().describe('e.g. "screenshot", "graphic", "carousel", "hook", "voiceover"'),
+      role: z.string().max(40).optional().describe('e.g. "screenshot", "graphic", "upload", "reel"'),
       networks: z
         .array(network)
         .optional()
@@ -203,13 +170,10 @@ const media = z
   .describe(
     "The post's images/videos in order (carousel order). Replaces the current list. The first item decides each network's post: a video makes a video post (Instagram reel), images make a photo/carousel post.",
   );
-const palette = z.string().describe(PALETTE_DESCRIPTION);
 const placement = z
   .enum(["feed", "story"])
   .describe('"story": one 9:16 image or video, posted as an Instagram and Facebook story (Threads and LinkedIn are skipped). Default feed.');
 const when = z.string().describe("ISO date-time, Tbilisi time when no offset, e.g. 2026-11-14T18:00");
-const glass = z.enum(["frost", "liquid", "tint"]).optional().describe("Glass finish for the glass style (default frost)");
-const style = z.enum(STYLE_ENUM).optional().describe(STYLE_DESCRIPTION);
 const audience = z
   .enum(["users", "studios", "jurors", "all"])
   .describe("users: everyone with an account; studios: studio contact emails and owners; jurors: active jurors; all: everyone");
@@ -463,7 +427,7 @@ const handler = createMcpHandler(
       {
         title: "Get post",
         description:
-          "One social post: kind, status, facts, captions, media, publish time, note, per-network publish results (sent/failed/skipped, links to the live posts, errors), and mediaDetails: for each media item in order its size and design recipe (how the graphic was rendered: re-render from it to edit the graphic; null when there is none).",
+          "One social post: kind, status, facts, captions, media, publish time, note, per-network publish results (sent/failed/skipped, links to the live posts, errors), and mediaDetails: for each media item in order its size and, for a mockup Giorgi made in the Studio, the screenshot it came from and its scene settings (null for anything else).",
         inputSchema: z.object({ id: postId }),
       },
       async (args, ctx) => run(() => convex.query(api.mcp.getPost, { ...auth(ctx), id: args.id as Id<"socialPosts"> })),
@@ -474,7 +438,7 @@ const handler = createMcpHandler(
       {
         title: "Update post",
         description:
-          "Save captions, media, publish time or a note on a post that isn't published yet. Never publishes. media replaces the whole list: to edit a graphic, send the list with the re-rendered URL in place of the old item (keep the others, their roles and networks). Editing an approved, scheduled or failed post sends it back to waiting (a scheduled publish is cancelled). A story needs exactly one 9:16 image or a 3-60 s video. publishAt: ISO date-time, Tbilisi time when no offset; null = as soon as approved.",
+          "Save captions, media, publish time or a note on a post that isn't published yet. Never publishes. media replaces the whole list: to change which pictures a post uses or their order, send the new list (keep the other items, their roles and networks as they were). Pictures are made in the Studio, not here. Editing an approved, scheduled or failed post sends it back to waiting (a scheduled publish is cancelled). A story needs exactly one 9:16 image or a 3-60 s video. publishAt: ISO date-time, Tbilisi time when no offset; null = as soon as approved.",
         inputSchema: z.object({
           id: postId,
           captions: captions.optional(),
@@ -522,7 +486,7 @@ const handler = createMcpHandler(
       {
         title: "Approve post",
         description:
-          "Ask Giorgi to approve a waiting post. Nothing is published by this tool: it creates a pending action with the post's captions and media as they are now, and Giorgi approves it in the Studio (Queue) or the admin (Social). Once he does, it is published (now, or at its publish time) to every network that has a caption and a connected account: Facebook Page, Instagram, Threads, Giorgi's LinkedIn; a new-listing post also emails the studio that it is featured. Only after Giorgi said yes to its final captions and the rendered images. Refused when the post couldn't be approved (with the reason) or the daily limit is reached.",
+          "Ask Giorgi to approve a waiting post. Nothing is published by this tool: it creates a pending action with the post's captions and media as they are now, and Giorgi approves it in the Studio (Queue) or the admin (Social). Once he does, it is published (now, or at its publish time) to every network that has a caption and a connected account: Facebook Page, Instagram, Threads, Giorgi's LinkedIn; a new-listing post also emails the studio that it is featured. Only after Giorgi said yes to its final captions and pictures. Refused when the post couldn't be approved (with the reason) or the daily limit is reached.",
         inputSchema: z.object({ id: postId }),
       },
       async (args, ctx) => run(() => convex.mutation(api.mcp.approvePost, { ...auth(ctx), id: args.id as Id<"socialPosts"> })),
@@ -574,49 +538,17 @@ const handler = createMcpHandler(
       async (_args, ctx) => run(() => convex.action(api.mcp.listChannels, auth(ctx))),
     );
 
-    // Graphics and voiceovers
-
-    server.registerTool(
-      "list_templates",
-      {
-        title: "List templates",
-        description:
-          "The graphic templates (their text fields, image slots and defaults) and formats (size, and how Instagram uses each: feed, padded with white for the feed, or story) that render_graphic accepts.",
-        inputSchema: z.object({}),
-      },
-      async () => text(templateCatalog()),
-    );
-
-    server.registerTool(
-      "list_palettes",
-      {
-        title: "List palettes",
-        description: "The colour palettes for render_graphic and render_carousel: id, name, and the base / surface / accent colours (60/30/10).",
-        inputSchema: z.object({}),
-      },
-      async () => text(paletteCatalog()),
-    );
-
-    server.registerTool(
-      "list_styles",
-      {
-        title: "List styles",
-        description:
-          "The visual styles for render_graphic and render_carousel (glass, the frosted look and the default, plus flat styles that render fast), with what each looks like.",
-        inputSchema: z.object({}),
-      },
-      async () => text(styleCatalog()),
-    );
+    // Media
 
     server.registerTool(
       "list_media",
       {
         title: "List media",
         description:
-          "Uploaded files newest first, with URLs, sizes and dimensions, to reuse instead of rendering again. role: graphic (rendered graphics), carousel (carousel slides), reel (finished reels), screenshot / preview (listing media). folder narrows to a path, e.g. social/graphics.",
+          "Uploaded files newest first, with URLs, sizes and dimensions, to reuse in posts. role: graphic (post pictures made or uploaded in the Studio, and older renders), carousel (older carousel slides), reel (reels stored for a listing), screenshot / preview (listing media). folder narrows to a path, e.g. social/graphics.",
         inputSchema: z.object({
           kind: z.enum(["image", "video"]).optional(),
-          role: z.enum(MEDIA_ROLE_ENUM).optional(),
+          role: z.enum(MEDIA_ROLES).optional(),
           folder: z.string().max(200).optional(),
           limit: z.number().int().min(1).max(100).optional(),
         }),
@@ -625,301 +557,14 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
-      "get_designs",
-      {
-        title: "Get designs",
-        description:
-          "For image or video URLs (e.g. from list_media or a post's media): each one's size and design recipe, in order, or nulls for a file we don't hold. design.kind graphic: render_graphic's arguments; design.kind carousel: render_carousel's (listingSlug, facts, palette, style, story) plus slideIndex, slideName, total and setId. Re-render from it with changes to edit a graphic.",
-        inputSchema: z.object({ urls: z.array(z.string().url()).min(1).max(50) }),
-      },
-      async (args, ctx) => run(() => convex.query(api.mcp.getDesigns, { ...auth(ctx), urls: args.urls })),
-    );
-
-    server.registerTool(
       "find_reel",
       {
         title: "Find reel",
         description:
-          "The latest finished reel (MP4 with voiceover, built on the Studio Reels page) of a listing, with its URL and size, or null. Attach it to a post as a video (an Instagram reel, or a story when it is 9:16 and the post's placement is story).",
+          "The latest reel (MP4) stored in a listing's own folder (social/<listing>/…-reel-….mp4), with its URL and size, or null: older voiceover reels and reels uploaded there by script. A video Giorgi uploads in the Studio is not tied to a listing: find those with list_media (kind video). Attach a video to a post as an Instagram reel, or as a story when it is 9:16 and the post's placement is story.",
         inputSchema: z.object({ listingSlug: slug }),
       },
       async (args, ctx) => run(() => convex.query(api.mcp.findReel, { ...auth(ctx), listingSlug: args.listingSlug })),
-    );
-
-    server.registerTool(
-      "render_graphic",
-      {
-        title: "Render graphic",
-        description:
-          "Render one post graphic (JPEG, uploaded to ImageKit) and return its public URL and size, to attach with update_post (kind image, role graphic). Its recipe (these arguments) is kept with the file: get_post / get_designs show it as design, so the graphic can be edited later by rendering again with changes. list_templates shows every template's fields and every format. For an Instagram feed post use ig_portrait or square (it takes 4:5 to 1.91:1; story, reel_cover and link are padded with white there); for a story post use story. fields are the template's texts, e.g. { tier: \"SOTD\", title, studio, date, awardSlug, url } for award; imageUrls the template's images in order (award: [screenshot, badge], others: [screenshot]).",
-        inputSchema: z.object({
-          template: z.enum(TEMPLATE_ENUM),
-          format: z.enum(FORMAT_ENUM),
-          palette,
-          fields: z.record(z.string(), z.string()).optional(),
-          imageUrls: z.array(z.string().url()).max(4).optional(),
-          style,
-          glass,
-        }),
-      },
-      async (args, ctx) => run(() => convex.action(api.mcp.renderGraphic, { ...auth(ctx), ...args })),
-    );
-
-    server.registerTool(
-      "render_carousel",
-      {
-        title: "Render carousel",
-        description:
-          "Render a listing's storytelling carousel (6-8 JPEG slides, 1080x1350) in a style from its facts, screenshots, award and jury, and return the slide URLs in order (the first is the hook slide) with the slide names. Each slide keeps its recipe (these arguments, its place in the set and the set id): get_post shows it as design, so the carousel can be edited by rendering it again with changes. Attach the slides with update_post (networks instagram, facebook, linkedin) and the hook slide for Threads. facts override or supply texts (title, studio, url, tagline, kicker, date, tier, awardSlug, score, quote, juror, role, cta, ...); story adds chips/notes for the detail slides, the last slide's cta, glass, and screenshot overrides.",
-        inputSchema: z.object({
-          listingSlug: slug.optional(),
-          facts: z.record(z.string(), z.string()).optional(),
-          palette,
-          style,
-          story: z
-            .object({
-              chips: z.array(z.string().max(60)).max(4).optional(),
-              notes: z.array(z.string().max(200)).max(4).optional(),
-              cta: z.string().max(120).optional(),
-              glass,
-              shots: z.array(z.string().url()).max(4).optional(),
-              mobile: z.string().url().optional(),
-            })
-            .optional(),
-        }),
-      },
-      async (args, ctx) => run(() => convex.action(api.mcp.renderCarousel, { ...auth(ctx), ...args })),
-    );
-
-    server.registerTool(
-      "list_voices",
-      {
-        title: "List voices",
-        description:
-          "The voiceover narrators (ElevenLabs) with sample clips. With listingSlug, also the listing's preview video length and how many words of narration fit it (about 2.5 words a second). Free: uses no credits.",
-        inputSchema: z.object({ listingSlug: slug.optional() }),
-      },
-      async (args, ctx) => run(() => convex.action(api.mcp.listVoices, { ...auth(ctx), ...args })),
-    );
-
-    server.registerTool(
-      "create_voiceover",
-      {
-        title: "Create voiceover",
-        description:
-          "Voice a narration script for a listing's preview video with ElevenLabs and return the MP3 URL, its length and its narrationId. Spends ElevenLabs credits: only after Giorgi approved the script and the voice. The reel itself is built by Giorgi in the Studio (studio.shemoqmedi.space/reels): either the quick reel (the muted preview with this narration) or a reel draft you made with create_reel_draft, passing this narrationId as audio.voice.narrationId.",
-        inputSchema: z.object({ listingSlug: slug, script: z.string().min(1).max(2000), voice: z.string().min(1).max(80).describe("Narrator name from list_voices") }),
-      },
-      async (args, ctx) => run(() => convex.action(api.mcp.createVoiceover, { ...auth(ctx), ...args })),
-    );
-
-    // Reel drafts (Studio reel editor): Claude writes the recipe, Giorgi renders it.
-
-    const reelSource = z
-      .object({
-        kind: z.enum(SOURCE_KINDS).describe("listingVideo: a listing's preview video; screenshot: a listing's screenshot; graphic: a rendered graphic (title card); upload-video / upload-image: Giorgi's uploads"),
-        listingSlug: slug.optional().describe("listingVideo / screenshot: the listing (url is then looked up)"),
-        shot: z.number().int().min(0).max(20).optional().describe("screenshot: which of the listing's screenshots, 0 = cover"),
-        url: z.string().url().optional().describe("Public https URL of the file (needed for graphic and uploads)"),
-        label: z.string().max(REEL_LIMITS.labelChars).optional(),
-        mediaId: z.string().optional(),
-        listingId: z.string().optional(),
-        width: z.number().positive().optional(),
-        height: z.number().positive().optional(),
-        durationSec: z.number().positive().optional(),
-      })
-      .describe("Where the clip comes from");
-    const captionWord = z.object({ text: z.string(), startSec: z.number().min(0), endSec: z.number().min(0) });
-    const reelClip = z.object({
-      id: z.string().max(40).optional().describe("Keep the id from get_reel_draft when editing; new clips need none"),
-      source: reelSource,
-      inSec: z.number().min(0).optional().describe("Videos: trim start, seconds into the source (default 0)"),
-      outSec: z.number().positive().optional().describe("Videos: trim end, seconds into the source (default: the whole video, at most 15 s)"),
-      durationSec: z
-        .number()
-        .min(0)
-        .max(REEL_LIMITS.stillMaxSec)
-        .optional()
-        .describe("Stills: seconds on screen, 0.5-30 (default 3). Videos: instead of outSec, how long from inSec"),
-      speed: z.number().min(REEL_LIMITS.speedMin).max(REEL_LIMITS.speedMax).optional().describe("Videos: 0.5-2 (default 1)"),
-      motion: z.enum(MOTIONS).optional().describe("Ken Burns move (stills default zoomIn, videos none)"),
-      fit: z.enum(FITS).optional().describe("fill: crop to fill; blur: whole picture over a blurred copy; letterbox: whole picture on black (default: fill when the shape matches, else blur)"),
-      text: z
-        .object({
-          text: z.string().max(REEL_LIMITS.textChars),
-          on: z.boolean().optional(),
-          position: z.enum(TEXT_POSITIONS).optional(),
-          style: z.enum(TEXT_STYLES).optional().describe("glass (frosted pill), solid (black box), light (white box), shadow, headline (big display)"),
-          size: z.enum(TEXT_SIZES).optional(),
-        })
-        .optional()
-        .describe("A short overlay, a few words"),
-      transitionIn: z
-        .object({ type: z.enum(TRANSITIONS), durationSec: z.number().min(0).max(REEL_LIMITS.transitionMaxSec).optional() })
-        .optional()
-        .describe("How this clip comes in (default crossfade 0.4 s; the first clip always starts with a cut)"),
-      audio: z.object({ on: z.boolean(), gain: z.number().min(0).max(2).optional() }).optional().describe("Videos: keep the clip's own sound (previews are silent; default off, uploads on)"),
-    });
-    const reelRecipe = z
-      .object({
-        reel: z.object({ aspect: z.enum(["9:16", "4:5", "1:1", "16:9"]).describe("9:16 for reels and stories (default)") }).optional(),
-        clips: z.array(reelClip).min(1).max(REEL_LIMITS.clips),
-        audio: z
-          .object({
-            voice: z
-              .object({
-                script: z.string().max(REEL_LIMITS.scriptChars).optional().describe("The narration to voice, about 2.5 words a second of reel"),
-                voice: z.string().max(80).optional().describe("Narrator name from list_voices"),
-                narrationId: z.string().optional().describe("A narration already voiced (create_voiceover's narrationId)"),
-                url: z.string().url().optional(),
-                durationSec: z.number().positive().optional(),
-                startSec: z.number().min(0).optional().describe("Where on the reel it starts (default 0)"),
-                gain: z.number().min(0).max(2).optional(),
-                captions: z
-                  .object({
-                    on: z.boolean().optional(),
-                    style: z.enum(CAPTION_STYLES).optional(),
-                    position: z.enum(CAPTION_POSITIONS).optional(),
-                    lines: z
-                      .array(z.object({ text: z.string().max(REEL_LIMITS.captionLineChars), startSec: z.number().min(0), endSec: z.number().min(0), words: z.array(captionWord).optional() }))
-                      .max(REEL_LIMITS.captionLines)
-                      .optional()
-                      .describe("Leave out: made from the voice. Keep them as get_reel_draft gave them when editing"),
-                  })
-                  .optional(),
-              })
-              .nullable()
-              .optional(),
-            music: z
-              .object({
-                url: z.string().url().describe("An MP3/M4A Giorgi uploaded in the editor"),
-                title: z.string().max(REEL_LIMITS.labelChars).optional(),
-                audioId: z.string().optional(),
-                durationSec: z.number().positive().optional(),
-                offsetSec: z.number().min(0).optional(),
-                gain: z.number().min(0).max(2).optional().describe("Default 0.5"),
-                loop: z.boolean().optional(),
-                duck: z.object({ on: z.boolean(), amount: z.number().min(0).max(1) }).optional().describe("Lower the music under the voice (default on, 0.6)"),
-              })
-              .nullable()
-              .optional(),
-            clipGain: z.number().min(0).max(2).optional(),
-            evenLoudness: z.boolean().optional().describe("Bring the mix to Instagram's level, -14 LUFS (default on)"),
-          })
-          .optional(),
-        fades: z
-          .object({
-            videoInSec: z.number().min(0).max(5).optional(),
-            videoOutSec: z.number().min(0).max(5).optional(),
-            audioInSec: z.number().min(0).max(5).optional(),
-            audioOutSec: z.number().min(0).max(5).optional(),
-          })
-          .optional(),
-      })
-      .describe("The REEL RECIPE: clips in order, audio and fades. Anything left out gets the editor's default.");
-    const reelDraftId = z.string().describe("Reel draft id from create_reel_draft or list_reel_drafts");
-
-    server.registerTool(
-      "create_reel_draft",
-      {
-        title: "Create reel draft",
-        description:
-          "Cut a reel as a recipe for the Studio's reel editor: clips (listing preview videos, screenshots with a Ken Burns move, rendered graphics as title cards, Giorgi's uploads) with trims, speed, texts and transitions, a narration script, music and fades. You cannot render: Giorgi gets a push and renders it in his browser when he opens it (status ready, then rendered). Returns the draft with its full recipe, problems (what stops a render, e.g. the script is not voiced yet) and warnings. Nothing is published.",
-        inputSchema: z.object({
-          title: z.string().max(REEL_LIMITS.titleChars).optional().describe("Default: the first listing's title + reel"),
-          recipe: reelRecipe,
-          postId: postId.optional().describe("The post this reel is for, if any"),
-          note: z.string().max(500).optional().describe("A note for Giorgi, shown with the draft"),
-        }),
-      },
-      async (args, ctx) =>
-        run(() =>
-          convex.mutation(api.mcp.createReelDraft, {
-            ...auth(ctx),
-            title: args.title,
-            recipe: args.recipe,
-            note: args.note,
-            postId: args.postId as Id<"socialPosts"> | undefined,
-          }),
-        ),
-    );
-
-    server.registerTool(
-      "update_reel_draft",
-      {
-        title: "Update reel draft",
-        description:
-          "Change a reel draft: recipe replaces the whole recipe (start from get_reel_draft's recipe, keep clip ids and caption lines, change what Giorgi asked), title and note are optional. A changed recipe makes the draft ready again: Giorgi renders it again. Never publishes.",
-        inputSchema: z.object({
-          id: reelDraftId,
-          recipe: reelRecipe.optional(),
-          title: z.string().max(REEL_LIMITS.titleChars).optional(),
-          note: z.string().max(500).optional(),
-          postId: postId.nullable().optional().describe("The post it is for; null clears it"),
-        }),
-      },
-      async (args, ctx) =>
-        run(() =>
-          convex.mutation(api.mcp.updateReelDraft, {
-            ...auth(ctx),
-            id: args.id as Id<"reelDrafts">,
-            recipe: args.recipe,
-            title: args.title,
-            note: args.note,
-            postId: args.postId as Id<"socialPosts"> | null | undefined,
-          }),
-        ),
-    );
-
-    server.registerTool(
-      "get_reel_draft",
-      {
-        title: "Get reel draft",
-        description:
-          "One reel draft: status (draft: Giorgi is editing; ready: waiting for him to render; rendered: renderedUrl is the MP4 of the current recipe), the full recipe, problems that stop a render and warnings.",
-        inputSchema: z.object({ id: reelDraftId }),
-      },
-      async (args, ctx) => run(() => convex.query(api.mcp.getReelDraft, { ...auth(ctx), id: args.id as Id<"reelDrafts"> })),
-    );
-
-    server.registerTool(
-      "list_reel_drafts",
-      {
-        title: "List reel drafts",
-        description: "Reel drafts, last changed first, optionally by status (draft, ready, rendered): title, clips, length, aspect, who made it, the post it is for and the rendered URL.",
-        inputSchema: z.object({
-          status: z.enum(["draft", "ready", "rendered"]).optional(),
-          limit: z.number().int().min(1).max(100).optional(),
-        }),
-      },
-      async (args, ctx) => run(() => convex.query(api.mcp.listReelDrafts, { ...auth(ctx), ...args })),
-    );
-
-    server.registerTool(
-      "attach_reel",
-      {
-        title: "Attach reel",
-        description:
-          "Put a rendered reel draft into a post as its video (role reel). Default: the reel becomes the post's only media (an Instagram reel); replaceIndex swaps one media item; keepOthers puts it first and keeps the rest (refused when the post already has 10 items or this reel). Same rules as update_post: a story needs a 9:16 reel of 3-60 s, and editing an approved, scheduled or failed post sends it back to waiting. Refused when the draft is not rendered or changed since its render. Never publishes: show Giorgi and ask before approving.",
-        inputSchema: z.object({
-          postId,
-          draftId: reelDraftId,
-          replaceIndex: z.number().int().min(0).max(9).optional(),
-          keepOthers: z.boolean().optional(),
-          networks: z.array(network).optional().describe("Only on these networks (absent = all)"),
-        }),
-      },
-      async (args, ctx) =>
-        run(() =>
-          convex.mutation(api.mcp.attachReel, {
-            ...auth(ctx),
-            postId: args.postId as Id<"socialPosts">,
-            draftId: args.draftId as Id<"reelDrafts">,
-            replaceIndex: args.replaceIndex,
-            keepOthers: args.keepOthers,
-            networks: args.networks,
-          }),
-        ),
     );
 
     server.registerTool(

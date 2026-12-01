@@ -44,7 +44,7 @@ Decisions are written to the award audit log, which admins can read on the Award
 
 All of these write rows to `socialPosts` with status waiting and plain `facts` for Claude to write captions from.
 
-- `social.queueNewListings` looks at listings in voting published in the last 3 days. It skips any listing that already has a `new_listing` post, so it never doubles up.
+- `social.queueNewListings` looks at listings in voting published in the last 3 days. It skips any listing that already has a `new_listing` post, so it never doubles up. It also skips a listing whose new-listing post an admin deleted in the Studio (the `socialDeleted` table). `social.queueAward` does the same for a deleted award post.
 - `social.queueCall` skips when a post of the same kind was made in the last 6 days. With `everyOtherWeek`, it also skips odd weeks.
 - `social.queueRoundup` skips when a roundup was made in the last 6 days, and when the week had no new sites and no awards.
 - `social.waitingPing` emails and pushes every admin when at least one post is waiting. It is not deduplicated: every run sends.
@@ -66,14 +66,13 @@ These run one time, right after (or at a set time after) a mutation. They are no
 | `grantAward` (`convex/lib/awards.ts`) | `notify.awardAnnounced` | at once | Winner email, social post, admin push |
 | `awards.ts` | `notify.emptyDay`, `notify.noRoundWinner` | at once | Admin email |
 | `social.ts` approve or publish | `publish.post` | at once, or at the post's publish time (`runAt`) | Posts to Facebook, Instagram, Threads, LinkedIn |
-| `social.ts` unschedule or edit | cancels the pending `publish.post` job | at once | Scheduled publish is cancelled |
+| `social.ts` unschedule, edit or delete | cancels the pending `publish.post` job | at once | Scheduled publish is cancelled |
 | `social.ts` approving a `new_listing` post | `emails.featured` | at once | Emails the studio that it is featured |
 | `mcp.sendBroadcast` | `emails.broadcast` | at once | Emails a whole audience in the background |
 | `push.ts` helpers | `push.notifyAdmins` | at once | Web push to admin devices |
 | `reminders.ts` | `reminders.fire` | at the reminder's time (`runAt`) | Push to the admin who set it; removing the reminder cancels the job |
-| `media.ts` | `media.verify`, `media.verifyVideo` | at once | Re-checks an upload with ImageKit or R2; a bad file is deleted and flagged |
+| `media.ts` | `media.verify`, `media.verifyVideo`, `media.verifySocialVideo` | at once | Re-checks an upload with ImageKit or R2 (the last one checks a Studio post video); a bad file is deleted and flagged |
 | `lib/media.ts` | `media.deleteRemote`, `media.deleteR2` | at once | Deletes the file from ImageKit or R2 after its row is removed |
-| `reels.ts`, `voiceover.ts` | `reels.verifyUpload`, `voiceover.verifyReel` | at once | Checks reel and audio uploads on R2 |
 | `seo.scheduleIndexNow` | `seo.pingIndexNow` | about 75 seconds later | Pings IndexNow with changed site paths; does nothing without `INDEXNOW_KEY` |
 
 The IndexNow delay is the storefront's 60 second page revalidation plus 15 seconds, so search engines fetch the fresh page.

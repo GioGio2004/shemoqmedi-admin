@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createMockupRenderer, type MockupLayers, type MockupRenderer, type MockupView } from "@/lib/mockup/compose";
+import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, type MockupLayers, type MockupRenderer, type MockupView } from "@/lib/mockup/compose";
 import {
   bestShot,
   canOpenFolders,
@@ -147,6 +147,8 @@ export function MockupPreview({
   view,
   originalUrl,
   message,
+  size,
+  children,
 }: {
   layers: MockupLayers | null;
   /** The screenshot, or a placeholder canvas when a scene is previewed without one. */
@@ -155,7 +157,13 @@ export function MockupPreview({
   /** Shown instead of a mockup ("Original screenshot" picked). */
   originalUrl?: string | null;
   message: string;
+  /** The picture's shape in px (the Studio's post shapes). Missing: the 16:9 listing cover. */
+  size?: { width: number; height: number };
+  /** Drawn over the picture, in the same box (the Studio's award badge). */
+  children?: React.ReactNode;
 }) {
+  const width = size?.width ?? PREVIEW_W;
+  const height = size?.height ?? PREVIEW_H;
   const renderer = useRef<MockupRenderer | null>(null);
   const [drawn, setDrawn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -181,23 +189,23 @@ export function MockupPreview({
       try {
         r.setShot(shot);
         r.setScene(layers);
-        r.render(PREVIEW_W, PREVIEW_H, view);
+        r.render(width, height, view);
         setDrawn(true);
       } catch (err) {
         setProblem((err as Error).message);
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [layers, shot, view]);
+  }, [layers, shot, view, width, height]);
 
   const showCanvas = !originalUrl && drawn && !!layers && !!shot && !!view;
   return (
     <div className="grid gap-2">
-      <div className="relative overflow-hidden rounded-2xl" style={{ aspectRatio: "16 / 9", background: FRAME_BG }}>
+      <div className="relative mx-auto w-full overflow-hidden rounded-2xl" style={{ aspectRatio: `${width} / ${height}`, maxWidth: `calc(72dvh * ${width / height})`, background: FRAME_BG }}>
         <canvas
           ref={attachCanvas}
-          width={PREVIEW_W}
-          height={PREVIEW_H}
+          width={width}
+          height={height}
           className="absolute inset-0 size-full"
           style={{ opacity: showCanvas ? 1 : 0 }}
           aria-label="Mockup preview"
@@ -208,6 +216,7 @@ export function MockupPreview({
             {message}
           </p>
         )}
+        {children}
       </div>
       {problem && (
         <p role="alert" className="text-xs font-medium">
@@ -260,6 +269,7 @@ export function SceneControls({
   view,
   onView,
   allowOriginal = false,
+  zoomOut = false,
 }: {
   lib: MockupLibrary;
   sceneId: string | null;
@@ -267,6 +277,8 @@ export function SceneControls({
   view: MockupView | null;
   onView: (patch: Partial<MockupView>) => void;
   allowOriginal?: boolean;
+  /** Lets a scene whose background reaches every edge (recipe.extend) be zoomed out past its photo (post shapes taller than the scene). */
+  zoomOut?: boolean;
 }) {
   const scene = lib.mockups.find((m) => m.recipe.id === sceneId) ?? null;
   const stage = (scene?.recipe.spill?.length ?? 0) > 0;
@@ -363,7 +375,7 @@ export function SceneControls({
       {scene && view && (
         <div className="grid gap-4">
           <p className="admin-eyebrow">Framing</p>
-          <Slider label="Zoom" value={view.zoom} min={1} max={2.2} step={0.01} onChange={(zoom) => onView({ zoom })} format={(v) => `${v.toFixed(2)}×`} />
+          <Slider label="Zoom" value={view.zoom} min={zoomOut && scene.recipe.extend ? ZOOM_OUT_MIN : 1} max={ZOOM_MAX} step={0.01} onChange={(zoom) => onView({ zoom })} format={(v) => `${v.toFixed(2)}×`} />
           <Slider label="Left / right" value={view.panX} min={0} max={1} step={0.01} onChange={(panX) => onView({ panX })} />
           <Slider label="Up / down" value={view.panY} min={0} max={1} step={0.01} onChange={(panY) => onView({ panY })} />
           <p className="admin-eyebrow mt-2">Screenshot on the screen</p>

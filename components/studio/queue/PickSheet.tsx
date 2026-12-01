@@ -14,8 +14,8 @@ export type PickMode = { type: "add" } | { type: "replace"; index: number };
 type Source = "renders" | "listing" | "device";
 
 /**
- * Picks pictures for a post: recent renders (newest first, with their
- * recipes), the listing's current screenshots and preview video, or an
+ * Picks pictures for a post: recent Studio pictures (newest first: mockups
+ * and uploads), the listing's current screenshots and preview video, or an
  * image from the device (uploaded to ImageKit at once, then shown as a tile
  * to pick like the others). Add takes several (up to the post's 10); Replace
  * takes one. A story only takes a 9:16 item. Only the Add / Replace button
@@ -41,10 +41,10 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
     }
   }
   const file = useRef<HTMLInputElement>(null);
-  const finalAuth = useAction(api.graphics.finalUploadAuth);
+  const finalAuth = useAction(api.media.socialUploadAuth);
   const register = useMutation(api.media.registerSocial);
 
-  const renders = useQuery(api.media.recentRenders, open && source === "renders" ? { limit: 40 } : "skip");
+  const renders = useQuery(api.media.recentSocial, open && source === "renders" ? { limit: 40 } : "skip");
   const listing = useQuery(api.social.listingMedia, open && source === "listing" && post.listing ? { id: post.id } : "skip");
 
   const story = post.placement === "story";
@@ -54,7 +54,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
 
   const options: Picked[] | undefined =
     source === "renders"
-      ? renders?.map((r) => ({ kind: "image" as const, url: r.url, role: r.role, width: r.width ?? null, height: r.height ?? null, design: r.design, mediaId: r.id }))
+      ? renders?.map((r) => ({ kind: "image" as const, url: r.url, role: r.mockup ? "mockup" : r.role, width: r.width ?? null, height: r.height ?? null, mockup: r.mockup, mediaId: r.id }))
       : source === "listing"
         ? listing?.map((l) => ({ kind: l.kind, url: l.url, role: l.role === "preview" ? "preview" : "screenshot", width: l.width, height: l.height, durationSec: l.durationSec }))
         : uploaded;
@@ -106,7 +106,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
 
   const sources = [
     ...(post.listing ? [{ value: "listing" as const, label: "Listing", id: `${uid}-t-listing`, controls: `${uid}-panel` }] : []),
-    { value: "renders" as const, label: "Recent renders", id: `${uid}-t-renders`, controls: `${uid}-panel` },
+    { value: "renders" as const, label: "Recent", id: `${uid}-t-renders`, controls: `${uid}-panel` },
     { value: "device" as const, label: "Upload", id: `${uid}-t-device`, controls: `${uid}-panel` },
   ];
 
@@ -158,7 +158,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
                 </span>
               )}
               {why && <span className="st-qp-why">{why}</span>}
-              {!why && p.design && <span className="st-qp-why">Design saved</span>}
+              {!why && p.mockup && <span className="st-qp-why">Mockup</span>}
             </button>
           </li>
         );
@@ -176,7 +176,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
         <div id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-t-${source}`} className="st-qp-panel">
           {source === "device" ? (
             <div className="st-qp-device">
-              <p className="st-note">A JPEG, PNG, WebP or HEIC photo. It is resized to 4096 px at most and kept under 5 MB.{story ? " A story needs 9:16 (1080x1920)." : ""}</p>
+              <p className="st-note">A JPEG, PNG, WebP or HEIC photo. It is resized to 4096 px wide at most and kept under 5 MB.{story ? " A story needs 9:16 (1080x1920)." : ""}</p>
               <input
                 ref={file}
                 type="file"
@@ -200,9 +200,9 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
               ))}
             </div>
           ) : options.length === 0 ? (
-            <p className="st-note">{source === "listing" ? "This listing has no screenshots yet." : "No renders yet. Make one with New design."}</p>
+            <p className="st-note">{source === "listing" ? "This listing has no screenshots yet." : "No Studio pictures yet. Make one in Create, or upload an image."}</p>
           ) : (
-            grid(options, source === "listing" ? "Listing screenshots" : "Recent renders, newest first")
+            grid(options, source === "listing" ? "Listing screenshots" : "Recent Studio pictures, newest first")
           )}
         </div>
 
@@ -214,8 +214,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
 
 function describe(p: Picked) {
   if (p.kind === "video") return `${p.role === "preview" ? "Preview video" : "Video"}${p.durationSec ? `, ${Math.round(p.durationSec)} s` : ""}`;
-  if (p.design?.kind === "carousel") return `Carousel slide ${p.design.slideIndex + 1} of ${p.design.total}`;
-  if (p.design?.kind === "graphic") return `Graphic, ${p.design.template.replace(/_/g, " ")}`;
+  if (p.mockup) return "Mockup";
   if (p.role === "screenshot") return "Screenshot";
   return p.width && p.height ? `Image ${p.width}x${p.height}` : "Image";
 }

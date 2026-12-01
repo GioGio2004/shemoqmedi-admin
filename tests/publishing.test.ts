@@ -13,7 +13,6 @@ import { mintServiceCredential } from "../convex/lib/tokens";
 import { escapeLittle, instagramImageUrl, jpegUrl, publishFacebook, publishThreads, sha256Hex, threadsLength } from "../convex/lib/socialApi";
 import { publishState } from "../lib/socialPublishState";
 import { postActions } from "../lib/studio/queue";
-import { mapLimit } from "../convex/graphics";
 import { threadsRefreshDue } from "../convex/channels";
 import * as channelsModule from "../convex/channels";
 import * as publishModule from "../convex/publish";
@@ -958,25 +957,6 @@ describe("a failed Instagram lookup", () => {
     const lookups = find(fake, "GET", "graph.facebook.com", "/v26.0/me").length;
     await channels();
     expect(find(fake, "GET", "graph.facebook.com", "/v26.0/me")).toHaveLength(lookups);
-  });
-});
-
-describe("render_carousel runs slides side by side", () => {
-  it("mapLimit keeps the order and never runs more than the limit at once", async () => {
-    vi.useRealTimers();
-    let running = 0;
-    let peak = 0;
-    const out = await mapLimit([5, 1, 4, 2, 3, 0, 6], 3, async (n, i) => {
-      running++;
-      peak = Math.max(peak, running);
-      await new Promise((r) => setTimeout(r, n));
-      running--;
-      return `${i}:${n}`;
-    });
-    expect(out).toEqual(["0:5", "1:1", "2:4", "3:2", "4:3", "5:0", "6:6"]);
-    expect(peak).toBe(3);
-    const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
-    expect(route).toMatch(/export const maxDuration = 300;/);
   });
 });
 

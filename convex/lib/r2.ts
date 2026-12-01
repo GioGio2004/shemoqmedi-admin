@@ -29,7 +29,7 @@ export function r2Configured() {
 /** Listing preview videos (browser uploads): listings/<slug>/<name>.mp4|webm. */
 export const R2_LISTING_KEY = /^listings\/[a-z0-9-]{1,60}\/[a-z0-9_-]{1,120}\.(mp4|webm)$/;
 
-/** Social desk files (voiceover narration and reels, server-side only): social/<slug>/<name>.mp3|mp4. */
+/** Social desk files: social/uploads/<name>-video-<id>.mp4 (the Studio's post videos), and older reels and narrations under social/<listing>/. */
 export const R2_SOCIAL_KEY = /^social\/[a-z0-9-]{1,60}\/[a-z0-9_-]{1,120}\.(mp3|mp4)$/;
 
 /** Every object key we create (lowercase, dashes, underscores). */

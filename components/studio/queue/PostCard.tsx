@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { captionsDiffer, type Captions } from "@/lib/studio/captions";
 import { KIND_LABEL, captionDrafts, staleCaptionDraft } from "@/lib/studio/queue";
-import { firstReelIndex, reelChipText } from "@/lib/studio/reelPost";
 import { relativeTime } from "@/lib/studio/time";
 import { useDraft } from "../hooks";
 import { CheckIcon, ClockIcon, ExternalIcon, ReelIcon } from "../icons";
@@ -11,6 +10,7 @@ import { Lightbox } from "../Lightbox";
 import { Carousel, type CarouselControl } from "./Carousel";
 import { usePostControls } from "./controls";
 import { NetGlyph } from "./glyphs";
+import { firstVideoIndex, videoChipText } from "./mediaEdit";
 import { captionTitle, excerpt, formatText, listNames, networkStates, postTitle, statusKey, statusWord, targetNetworks, whenText, type Channels, type Post, type StatusKey } from "./view";
 
 export type { Post } from "./view";
@@ -65,8 +65,8 @@ export function PostCard({ post, now, channels, eager, onOpen }: { post: Post; n
   const car = useRef<CarouselControl>(null);
   const [near, setNear] = useState(eager);
   const [viewer, setViewer] = useState<{ index: number; el: HTMLElement } | null>(null);
-  // A reel shows a chip with its length (read from the video once it loads).
-  const reelAt = firstReelIndex(post.media);
+  // A video shows a chip with its length (read from the video once it loads).
+  const reelAt = firstVideoIndex(post.media);
   const [reelSec, setReelSec] = useState<{ url: string; sec: number } | null>(null);
   const reelUrl = reelAt >= 0 ? post.media[reelAt].url : null;
 
@@ -127,7 +127,7 @@ export function PostCard({ post, now, channels, eager, onOpen }: { post: Post; n
               {reelUrl && (
                 <span className="st-mchip">
                   <ReelIcon size={14} />
-                  <span className="st-tnum">{reelChipText(reelSec?.url === reelUrl ? reelSec.sec : null)}</span>
+                  <span className="st-tnum">{videoChipText(reelSec?.url === reelUrl ? reelSec.sec : null)}</span>
                 </span>
               )}
             </>

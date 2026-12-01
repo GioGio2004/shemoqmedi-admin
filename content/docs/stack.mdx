@@ -16,13 +16,12 @@ This page lists every outside service Shemoqmedi depends on, what each one does 
 | Vercel | Hosts the storefront and the admin app (admin, Studio and docs hosts). Its image optimizer caches ImageKit images for the storefront. | Storefront `next.config.ts`; admin `app/api/mcp/route.ts` sets a 300 s max duration |
 | Convex | Backend: data, queries, mutations, actions, crons, webhooks | Admin `convex/` |
 | Clerk | Accounts and sessions on both apps; OAuth for the MCP connector; a webhook syncs users into Convex | `proxy.ts` in both repos, admin `convex/auth.config.ts`, admin `convex/http.ts`, admin `lib/mcp/oauth.ts` |
-| ImageKit | Screenshots. The browser converts them to WebP and uploads them; Convex signs the upload. Also hosts rendered social graphics. | `lib/imagekitUpload.ts` (copy in both repos), admin `convex/media.ts`, admin `convex/graphics.ts` |
-| Cloudflare R2 | Videos (listing walkthroughs, reels, voiceover audio). Compressed in the browser, uploaded with signed URLs. | Admin `convex/lib/r2.ts`, storefront `lib/videoUpload.ts` |
+| ImageKit | Screenshots. The browser converts them to WebP and uploads them; Convex signs the upload. Also hosts the Studio's post pictures. | `lib/imagekitUpload.ts` (copy in both repos), admin `convex/media.ts` |
+| Cloudflare R2 | Videos: listing walkthroughs (compressed in the browser) and the videos uploaded for posts in the Studio. Uploaded with signed URLs. | Admin `convex/lib/r2.ts`, admin `lib/studio/postVideo.ts`, storefront `lib/videoUpload.ts` |
 | Resend | Transactional email: jury invites, award and outreach emails, admin notices. Unsubscribe links point at a Convex HTTP action. | Admin `convex/emails.ts`, `convex/http.ts` |
 | Meta Graph API | Publishing to Facebook and Instagram | Admin `convex/lib/socialApi.ts`, `convex/publish.ts`, `convex/channels.ts` |
 | Threads API | Publishing to Threads, with automatic token refresh | Same files as Meta |
 | LinkedIn API | Code supports posting to LinkedIn with a token; the daily job emails admins before the token expires | Same files as Meta |
-| ElevenLabs | Text-to-speech voiceovers for reels | Admin `convex/voiceover.ts` |
 | Web Push (VAPID) | Push notifications to the Studio PWA | Admin `convex/lib/push.ts`, `convex/pushSend.ts` |
 | IndexNow | Tells Bing and other engines when a public page changes | Admin `convex/seo.ts`, key file in storefront `public/` |
 | Microlink, thum.io, WordPress mShots | Automatic screenshots for the site importer, tried in that order | Admin `convex/importer.ts` |
@@ -61,11 +60,9 @@ Names only. Set values in the Vercel project settings or with `npx convex env se
 | `NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT` | ImageKit URL base for image previews and uploads |
 | `R2_PUBLIC_URL` | Public base URL of the R2 bucket, for video previews |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Public key the Studio uses to subscribe to push |
-| `GRAPHICS_RENDER_KEY` | Shared secret: Convex sends it to `/api/graphics` to render social graphics. Same value as on Convex. |
 | `MCP_SERVICE_SECRET` | Signs short-lived tokens the MCP server sends to Convex. Same value as on Convex. |
 | `MCP_OAUTH_AUDIENCE` | Required in production (`https://admin.shemoqmedi.space/api/mcp`). Binds MCP OAuth tokens to this server; unset, the connector refuses every request. |
 | `MCP_OAUTH_CLIENT_IDS` | Optional. Comma-separated Clerk OAuth client ids allowed to use the connector. |
-| `GRAPHICS_TIMING` | Optional debug switch: `1` logs graphics render timings |
 | `NEXT_BUILD_DIR` | Optional. Points a local verification build at another folder. |
 
 ### Convex deployment
@@ -81,10 +78,7 @@ Names only. Set values in the Vercel project settings or with `npx convex env se
 | `META_PAGE_ACCESS_TOKEN` | Facebook Page and Instagram publishing |
 | `THREADS_ACCESS_TOKEN` | Threads publishing |
 | `LINKEDIN_ACCESS_TOKEN` | LinkedIn publishing |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICES`, `ELEVENLABS_MODEL` | Voiceovers: key, narrator name to voice id map (JSON), optional model |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push. Push is off while any is missing. |
-| `GRAPHICS_RENDER_KEY` | Same secret as on the admin app |
-| `ADMIN_ORIGIN` | Admin app URL, so Convex can call `/api/graphics` |
 | `MCP_SERVICE_SECRET` | Same secret as on the admin app |
 | `INDEXNOW_KEY` | IndexNow key. Production only. Without it nothing is pinged. |
 | `SITE_URL` | Optional. Public site origin for IndexNow; defaults to the www host. |
@@ -92,7 +86,9 @@ Names only. Set values in the Vercel project settings or with `npx convex env se
 | `SOCIAL_WAIT_SCALE` | Optional. Scales waits in social publishing; `0` turns them off in tests. |
 | `CONVEX_SITE_URL` | Provided by Convex. Base of the HTTP actions, used for unsubscribe links. |
 
-<Callout kind="sensitive">Never paste a value into code, a commit, a doc or a chat. `GRAPHICS_RENDER_KEY` and `MCP_SERVICE_SECRET` must match between Vercel (admin) and Convex; if you rotate one, change both places.</Callout>
+<Callout kind="sensitive">Never paste a value into code, a commit, a doc or a chat. `MCP_SERVICE_SECRET` must match between Vercel (admin) and Convex; if you rotate it, change both places.</Callout>
+
+The old post styles and the reel tools were removed on 2026-12-02. Their variables are no longer read by any code: `GRAPHICS_RENDER_KEY`, `GRAPHICS_TIMING`, `ADMIN_ORIGIN`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICES` and `ELEVENLABS_MODEL`. Once that version is deployed, they can be removed from the Vercel and Convex env.
 
 ## Where it lives
 
@@ -105,7 +101,6 @@ Names only. Set values in the Vercel project settings or with `npx convex env se
 | admin `convex/emails.ts` | Resend email sending |
 | admin `convex/lib/socialApi.ts` | Facebook, Instagram, Threads and LinkedIn API calls |
 | admin `convex/channels.ts` | Social account tokens and the daily token check |
-| admin `convex/voiceover.ts` | ElevenLabs voiceovers |
 | admin `convex/lib/push.ts` | Web Push keys and sending |
 | admin `convex/seo.ts` | IndexNow pings |
 | admin `convex/importer.ts` | Screenshot providers for imports |

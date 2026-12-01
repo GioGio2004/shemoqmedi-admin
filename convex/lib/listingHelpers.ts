@@ -409,6 +409,14 @@ export async function deleteListing(
     await ctx.db.delete(post._id);
   }
 
+  // The memory of automatic posts deleted in the Studio (social.deletePost): nothing is left to queue again.
+  const deletedPosts = await ctx.db.query("socialDeleted").withIndex("by_listing_kind", (q) => q.eq("listingId", id)).collect();
+  for (const a of awards) {
+    const forAward = await ctx.db.query("socialDeleted").withIndex("by_award", (q) => q.eq("awardId", a._id)).collect();
+    for (const row of forAward) if (!deletedPosts.some((d) => d._id === row._id)) deletedPosts.push(row);
+  }
+  for (const row of deletedPosts) await ctx.db.delete(row._id);
+
   const emails = await ctx.db.query("emailLog").withIndex("by_listing_kind", (q) => q.eq("listingId", id)).collect();
   for (const row of emails) await ctx.db.patch(row._id, { listingId: undefined });
 

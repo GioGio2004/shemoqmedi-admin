@@ -24,31 +24,22 @@ Story posts: exactly 1 media item; Instagram `media_type: "STORIES"` (image_url 
 video_url), Facebook Page photo/video stories if the Graph API supports it,
 otherwise skipped with a note; Threads/LinkedIn skipped for stories.
 
-MCP tools (WS1 adds): `list_templates`, `list_palettes`, `publish_post({id, at?})`,
-`unschedule_post({id})`, `list_media({kind?, role?, limit?})`, `find_reel({listingSlug})`;
-`placement` on `create_post` / `update_post`. Palette descriptions built from
-`PALETTE_IDS`. (`list_styles` and the `style` arg on render tools are wired in
-integration once WS2 lands.)
+MCP tools: `publish_post({id, at?})`, `unschedule_post({id})`,
+`list_media({kind?, role?, limit?})`, `find_reel({listingSlug})`; `placement` on
+`create_post` / `update_post`. The render, voiceover and reel-draft tools were
+removed with the design templates and the reel editor (2026-12-02).
 
-## WS2: graphics engine (owner of: lib/graphics/**, app/api/graphics/**,
-convex/graphics.ts, convex/media.ts, lib/palettes.ts, assets/fonts/**,
-tests/graphics*.test.ts)
+Also: `social.remove({ id })` (delete a post, any status) and
+`social.site({ listingId })` (a site's pictures, video and awards for Create).
 
-- `lib/graphics/spec.ts` exports `STYLES = ["glass","swiss","kinetic","magazine","bento"] as const`,
-  `type Style`, `isStyle()`. Every template and the carousel accept `style` (default "glass").
-- `internal.graphics.render({ template, format, palette, fields?, imageUrls?, glass?, style? }) → { url, mediaId, width, height }`
-- `internal.graphics.renderCarousel({ listingId?, facts?, palette, story?, style? }) → { urls, mediaIds, slides }`
-- `graphics.renderForPost` (admin action): same args as `render` plus `carousel?: boolean`
-  and `listingId?` → `{ urls: string[], mediaIds, width, height }`.
-- `graphics.finalUploadAuth` (admin action) + `media.registerSocial({ url, fileId, filePath, size, width, height, contentType })`:
-  the browser uploads a final JPEG to ImageKit `/social/graphics` and registers it.
-- `GET /api/graphics/assets?shot=&palette=&glass=&format=` (admin session or render key)
-  → JSON `{ palette: {base,surface,accent}, light: boolean, back: dataUri, frost: dataUri, shot: dataUri }`,
-  cached per input (Cache-Control private, max-age=600).
-- Browser preview kit: `lib/graphics/preview.tsx` exports `<GraphicPreview template format
-  palette style glass fields assets scale />` that renders the same template components as
-  HTML (client-safe; no sharp/node imports), plus `previewFontFaces` CSS string.
-- Speed work per the plan; log render timings in dev.
+## Post pictures and videos (replaces the WS2 graphics engine)
+
+Contract: docs/post-editing.md. Pictures are images as they are or
+photo-mockup scene pictures drawn in the browser (the Cover tool,
+`lib/mockup`, `lib/studio/postImage.ts`), with the site's award badge;
+videos are uploaded as they are (`lib/studio/postVideo.ts`). Backend:
+`media.socialUploadAuth`, `media.registerSocial`, `media.recentSocial`,
+`media.socialVideoUploadUrl`, `media.registerSocialVideo`.
 
 ## WS4: PWA, push, mobile admin (owner of: convex/push.ts (+ "use node" helpers),
 convex/reminders.ts, schema tables pushSubscriptions + reminders, hooks in
@@ -73,13 +64,6 @@ tests/push.test.ts)
   https://admin.shemoqmedi.space (exported from `lib/hosts.ts`, WS4 creates it).
 - `app/manifest.ts` per host (reads `headers()`), maskable icon; remove `metadata.manifest`
   link to crow.webmanifest and delete that file.
-
-## Reels (reel editor)
-- Contract: docs/reel-editor.md (recipe, engine, editor, backend, MCP); how reels meet posts:
-  docs/post-editing.md section 7.
-- Routes: `/reels` (the tab), `/reels?draft=<id>`, `/reels?draft=<id>&post=<postId>&item=<i>`,
-  `/reels?new=1[&post=<postId>]` (`lib/studio/reelPost.ts` `parseReelTarget`, `reelEditorHref`,
-  `newReelHref`). Push links for Claude's drafts use `studioReelUrl` (`lib/hosts.ts`).
 
 ## Shared rules
 - Read AGENTS.md (Next 16 differs; docs in node_modules/next/dist/docs).

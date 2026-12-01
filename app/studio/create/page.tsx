@@ -1,20 +1,16 @@
 import type { Metadata } from "next";
 import { Create } from "@/components/studio/create/Create";
-import { EditCreate } from "@/components/studio/create/EditCreate";
-import { parseEditTarget } from "@/lib/studio/postEdit";
 
 export const metadata: Metadata = { title: "Create" };
 
-type Params = { output?: string | string[]; post?: string | string[]; item?: string | string[]; mode?: string | string[] };
+type Params = { shape?: string | string[]; output?: string | string[] };
 
-// ?output=story starts a story (the Home quick action). ?post=<id>&item=<i>
-// edits that post's media item from its design recipe; ?post=<id>&mode=add
-// makes a new graphic for the post (docs/post-editing.md).
+// A new post: the site, its pictures (as they are or in a photo-mockup
+// scene, with the award badge), a video, captions, publish. ?shape=story
+// starts a story (the Home quick action; the older ?output=story too).
 export default async function CreatePage({ searchParams }: { searchParams: Promise<Params> }) {
-  const { output, post, item, mode } = await searchParams;
-  const target = parseEditTarget({ post, item, mode });
-  if (target) return <EditCreate key={`${target.postId}-${target.item ?? "add"}`} target={target} />;
-  const first = Array.isArray(output) ? output[0] : output;
-  const initial = first === "story" || first === "carousel" ? first : "single";
-  return <Create key={initial} initialOutput={initial} />;
+  const { shape, output } = await searchParams;
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const story = first(shape) === "story" || first(output) === "story";
+  return <Create key={story ? "story" : "feed"} startAsStory={story} />;
 }

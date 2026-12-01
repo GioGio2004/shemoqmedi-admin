@@ -264,7 +264,7 @@ drift.
 - The top bar: crow + "Studio" (home link), theme button, Settings, and
   Admin ↗ from 900px. Fixed; `.st-main` already pads for it.
 - The tab bar: floating glass capsule (Home, Queue with the waiting badge,
-  the raised glossy Create, Reels, Reminders) with the light droplet on the
+  the raised glossy Create, Reminders) with the light droplet on the
   current page; compacts while scrolling down; a left vertical dock with the
   crow on top from 900px (`.st-main` pads for it). Screens do nothing.
 - Sticky things under the top bar: `top: calc(var(--st-safe-t) + var(--st-top-h))`.

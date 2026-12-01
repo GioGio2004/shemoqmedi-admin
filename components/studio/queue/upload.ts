@@ -1,17 +1,30 @@
 "use client";
 
-// An image from the device, added to a post (docs/post-editing.md section 4):
-// checked, redrawn as a JPEG when it isn't a small enough JPEG or PNG (at most
-// 4096 px a side, 5 MB), uploaded straight to ImageKit's /social/graphics
-// folder with a signature from graphics.finalUploadAuth, then registered
-// with media.registerSocial (no recipe: it wasn't rendered here).
+// Post pictures going up from the browser (docs/post-editing.md section 4),
+// straight to ImageKit's /social/graphics folder with a signature from
+// media.socialUploadAuth, then registered with media.registerSocial:
+//  - an image from the device: checked, redrawn as a JPEG when it isn't a
+//    small enough JPEG or PNG (at most 4096 px wide, 8192 px tall, 5 MB);
+//  - a picture the Studio made (a mockup, an image with a badge): a finished
+//    JPEG, with the screenshot it came from and its settings so it can be
+//    opened and changed again.
 
 import { UploadError, postSignedUpload, type UploadAuth } from "@/lib/imagekitUpload";
-import { UPLOAD_MAX_BYTES, fitSide, pickedFileProblem, uploadAsIs, type Picked } from "./mediaEdit";
+import { UPLOAD_MAX_BYTES, fitSide, pickedFileProblem, uploadAsIs, type MockupOf, type Picked } from "./mediaEdit";
 
 export type FinalAuth = UploadAuth;
 export type GetFinalAuth = (args: { name: string; contentType: "image/jpeg" | "image/png" }) => Promise<FinalAuth>;
-export type RegisterSocial = (args: { url: string; fileId: string; filePath: string; size: number; width: number; height: number; contentType: string }) => Promise<unknown>;
+export type RegisterSocial = (args: {
+  url: string;
+  fileId: string;
+  filePath: string;
+  size: number;
+  width: number;
+  height: number;
+  contentType: string;
+  source?: string;
+  mockup?: MockupOf["settings"];
+}) => Promise<unknown>;
 
 async function readImage(file: File) {
   try {
@@ -56,5 +69,34 @@ export async function uploadDeviceImage(file: File, name: string, getAuth: GetFi
   const w = out.width ?? width;
   const h = out.height ?? height;
   await register({ url: out.url, fileId: out.fileId, filePath: out.filePath, size: out.size ?? blob.size, width: w, height: h, contentType: type });
-  return { kind: "image", url: out.url, role: "upload", width: w, height: h, design: null };
+  return { kind: "image", url: out.url, role: "upload", width: w, height: h, mockup: null };
+}
+
+/**
+ * Uploads a picture the Studio made (a JPEG of 5 MB or less); returns it as a
+ * picked item. `recipe`: the screenshot it was made from and the scene
+ * settings, kept so the picture can be edited again.
+ */
+export async function uploadMadePicture(
+  picture: { blob: Blob; width: number; height: number },
+  name: string,
+  getAuth: GetFinalAuth,
+  register: RegisterSocial,
+  recipe?: { source: string; mockup: MockupOf["settings"] } | null,
+): Promise<Picked> {
+  if (picture.blob.size > UPLOAD_MAX_BYTES) throw new UploadError("That picture came out over 5 MB. Pick a smaller shape or a simpler screenshot.");
+  const out = await postSignedUpload(picture.blob, await getAuth({ name, contentType: "image/jpeg" }));
+  const w = out.width ?? picture.width;
+  const h = out.height ?? picture.height;
+  await register({
+    url: out.url,
+    fileId: out.fileId,
+    filePath: out.filePath,
+    size: out.size ?? picture.blob.size,
+    width: w,
+    height: h,
+    contentType: "image/jpeg",
+    ...(recipe ? { source: recipe.source, mockup: recipe.mockup } : {}),
+  });
+  return { kind: "image", url: out.url, role: recipe ? "mockup" : "graphic", width: w, height: h, mockup: recipe ? { sourceUrl: recipe.source, settings: recipe.mockup } : null };
 }

@@ -1,8 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { mediaDesign } from "./lib/design";
 import { vMockup } from "./lib/mockup";
-import { captionWord, reelDraftStatus, reelRecipe } from "./lib/reel";
 import { safetyReason, safetyResult, safetyVerdict } from "./lib/safety";
 
 /**
@@ -349,8 +347,8 @@ export default defineSchema({
     height: v.optional(v.number()),
     // Videos: length in seconds, as the browser measured it (a story video is 3 to 60 s).
     durationSec: v.optional(v.number()),
-    // Social graphics: what it was rendered from (convex/lib/design.ts), so a post's graphic can be edited and rendered again.
-    design: v.optional(mediaDesign),
+    // Left on older rows by the removed design templates and reel editor (their recipes). Nothing reads it.
+    design: v.optional(v.any()),
     // Mockup covers (admin Cover tool): the original screenshot this image was
     // made from, and how, so it can be edited again or put back. The original
     // stays stored while a mockup points at it (lib/media.ts deleteMediaMany).
@@ -827,6 +825,18 @@ export default defineSchema({
     .index("by_kind", ["kind", "createdAt"])
     .index("by_status", ["status", "createdAt"]),
 
+  // Automatic posts (new listing, award) deleted in the Studio (social.deletePost):
+  // remembered so the queueing jobs don't make them again.
+  socialDeleted: defineTable({
+    kind: socialPostKind,
+    listingId: v.optional(v.id("listings")),
+    awardId: v.optional(v.id("awards")),
+    deletedBy: v.optional(v.id("users")),
+    deletedAt: v.number(),
+  })
+    .index("by_listing_kind", ["listingId", "kind"])
+    .index("by_award", ["awardId"]),
+
   // Sends and publishes the MCP connector asked for (convex/pendingActions.ts).
   // Nothing in a row has happened yet while it is pending: an admin approves
   // or rejects it in the admin (Social) or the Studio (Queue). `payload` holds
@@ -964,13 +974,6 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_user_done_at", ["userId", "done", "at"]),
 
-  // The Studio's reel editor (convex/reels.ts, docs/reel-editor.md): a reel's
-  // whole edit as a REEL RECIPE, made in the Studio or by Claude (MCP). It is
-  // rendered in the browser; the render's media row keeps the same recipe.
-  //   draft     being edited
-  //   ready     Claude made or changed it: waiting for Giorgi to open and render it
-  //   rendered  the current recipe has a render (renderedUrl / mediaId)
-  // Editing a rendered reel puts it back to draft (the last render is kept).
   // The agent desk: listings (or new sites) Giorgi hands to his AI agent over
   // MCP. The agent may only draft copy for briefs here; a draft changes the
   // listing only when Giorgi approves it (convex/editorial.ts).
@@ -1008,45 +1011,6 @@ export default defineSchema({
     actorId: v.optional(v.id("users")),
     createdAt: v.number(),
   }).index("by_listing", ["listingId", "createdAt"]),
-
-  reelDrafts: defineTable({
-    title: v.string(),
-    recipe: reelRecipe,
-    listingIds: v.array(v.id("listings")), // the listings its clips show, first appearance first
-    status: reelDraftStatus,
-    createdBy: v.union(v.literal("studio"), v.literal("claude")),
-    userId: v.optional(v.id("users")),
-    note: v.optional(v.string()), // Claude's note to Giorgi ("for Friday's SOTD post")
-    postId: v.optional(v.id("socialPosts")), // the post it is meant for, if any
-    renderedUrl: v.optional(v.string()),
-    mediaId: v.optional(v.id("media")),
-    renderedAt: v.optional(v.number()),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  })
-    .index("by_updated", ["updatedAt"])
-    .index("by_status", ["status", "updatedAt"]),
-
-  // Sound for reels on R2 (social/<folder>/…): ElevenLabs narrations (kind
-  // voice, with the script and word timings for captions) and uploaded music.
-  reelAudio: defineTable({
-    kind: v.union(v.literal("voice"), v.literal("music")),
-    key: v.string(), // R2 object key; the URL follows R2_PUBLIC_URL
-    contentType: v.string(),
-    size: v.number(),
-    durationSec: v.optional(v.number()),
-    title: v.optional(v.string()), // music: the file's name
-    listingId: v.optional(v.id("listings")),
-    script: v.optional(v.string()), // voice
-    voice: v.optional(v.string()), // narrator name
-    // Spoken timing of each word (ElevenLabs with-timestamps); absent on narrations made without it.
-    words: v.optional(v.array(captionWord)),
-    invalid: v.optional(v.boolean()), // failed the R2 check
-    userId: v.optional(v.id("users")),
-    createdAt: v.number(),
-  })
-    .index("by_kind", ["kind", "createdAt"])
-    .index("by_key", ["key"]),
 
   // Per-account usage counters for lib/rateLimit.ts (key = "<action>:<userId>").
   rateLimits: defineTable({

@@ -12,7 +12,7 @@ import "./studio.css";
 
 export const metadata: Metadata = {
   title: { default: "Studio | Shemoqmedi", template: "%s | Studio" },
-  description: "Design, schedule and publish Shemoqmedi's posts, stories and reels.",
+  description: "Make, schedule and publish Shemoqmedi's posts, stories and videos.",
   appleWebApp: { capable: true, title: "Studio", statusBarStyle: "default" },
 };
 

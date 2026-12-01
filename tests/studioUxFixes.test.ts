@@ -1,17 +1,15 @@
 // The Studio and admin UX fixes that have no server side: work kept across
-// navigation (Create, queue captions, the reel build), Chrome's install offer
-// caught at page load, the glass palette strip's requests, the Settings
-// sheet's messages, tap targets, the pinned preview while typing, the admin
-// "More" sheet's backdrop, and the Studio's own 404 for unknown paths.
+// navigation (Create, queue captions), Chrome's install offer caught at page
+// load, the Settings sheet's messages, tap targets, the admin "More" sheet's
+// backdrop, the Studio's own 404 for unknown paths, and the old /reels page
+// that now leads to Create.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRAFT_TTL_MS, createDraftStore, readDraft, writeDraft, type DraftStorage } from "../lib/studio/persist";
-import { createReelBuilds, type BuiltReel } from "../lib/studio/reelBuild";
 import { staleCaptionDraft } from "../lib/studio/queue";
 import { createInstallStore, type InstallEvent } from "../components/pwa/installEvent";
-import { assetsUrl, miniFetchesAssets, previewShotUrl } from "../lib/studio/create";
-import { storyVideoProblem } from "../convex/lib/socialApi";
 import StudioUnknownPage from "../app/studio/[...rest]/page";
+import ReelsPage from "../app/studio/reels/page";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -92,74 +90,16 @@ describe("drafts kept on this device", () => {
 
   it("Create and the queue keep their work in the draft stores", () => {
     const create = read("components/studio/create/Create.tsx");
-    expect(create).toMatch(/createDraftStore<CreateDraft>\("create"\)/);
+    expect(create).toMatch(/createDraftStore<CreateDraft>\("create-post"\)/);
     // Restored on mount, saved as it changes, cleared once it is a post.
-    // (Edit mode keeps its own store, "create-edit"; the normal draft stays per output.)
-    expect(create).toMatch(/const draftStore = edit \? editDrafts : createDrafts;/);
-    expect(create).toMatch(/const draftId = edit \? editDraftId\(edit\.target\) : initialOutput;/);
-    expect(create).toMatch(/useState\(\(\) => draftStore\.get\(draftId\)\)/);
-    expect(create).toMatch(/draftStore\.set\(draftId, JSON\.parse\(snapshot\)/);
-    expect(create).toMatch(/createDrafts\.set\(initialOutput, null\)/);
-    for (const kept of ["rendered", "captions", "storyCaps", "edits", "listingId"]) expect(create).toMatch(new RegExp(`${kept}: [^,]+ \\| null|${kept}: Edits`));
+    expect(create).toMatch(/useState\(\(\) => drafts\.get\(DRAFT_ID\)\)/);
+    expect(create).toMatch(/if \(!finished\.current\) drafts\.set\(DRAFT_ID, JSON\.parse\(snapshot\) as CreateDraft\)/);
+    expect(create).toMatch(/finished\.current = true;\s+drafts\.set\(DRAFT_ID, null\);/);
+    // What is kept: the site, the pictures and videos with their looks, the shape, the captions and the pictures already made.
+    expect(create).toMatch(/const snapshot = JSON\.stringify\(\{ listingId, items, shape, story, captions, storyCaps, made \} satisfies CreateDraft\)/);
     const card = read("components/studio/queue/PostCard.tsx");
     expect(card).toMatch(/useDraft\(captionDrafts, post\.id\)/);
     expect(card).not.toMatch(/useState<Captions \| null>/);
-  });
-});
-
-describe("the reel build outlives the Reels page", () => {
-  const reel = { url: "https://pub-test.r2.dev/social/a/a-reel-1.mp4", width: 1080, height: 1920, durationSec: 42, heldSec: 0, size: 5_000_000 };
-
-  it("runs to the end with nobody watching, keeps the result, and asks before a reload while it runs", async () => {
-    const storage = memoryStorage();
-    const target = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    const builds = createReelBuilds(createDraftStore<BuiltReel>("reel", () => storage), () => target);
-    let finishBuild!: (value: typeof reel) => void;
-    const reported: (string | undefined)[] = [];
-    const off = builds.subscribe(() => reported.push(builds.get().stage?.label));
-    const running = builds.run({ listingId: "L1", audioUrl: "https://x/a.mp3" }, (report) => {
-      report({ label: "Building the reel", fraction: 0.4 });
-      return new Promise((resolve) => (finishBuild = resolve));
-    });
-    expect(builds.get().stage).toEqual({ label: "Building the reel", fraction: 0.4 });
-    expect(target.addEventListener).toHaveBeenCalledWith("beforeunload", expect.any(Function));
-    // A second tap while it runs does nothing.
-    expect(await builds.run({ listingId: "L1", audioUrl: "https://x/a.mp3" }, async () => reel)).toBeNull();
-
-    // The page unmounts (the user tapped Queue): the build goes on.
-    off();
-    finishBuild(reel);
-    const done = await running;
-    expect(done).toEqual({ ...reel, listingId: "L1", audioUrl: "https://x/a.mp3" });
-    expect(builds.get()).toEqual({ stage: null, done });
-    expect(target.removeEventListener).toHaveBeenCalledWith("beforeunload", target.addEventListener.mock.calls[0][1]);
-    expect(reported).toContain("Building the reel");
-
-    // Back on Reels after a reload: the finished reel is still there to post.
-    const reloaded = createReelBuilds(createDraftStore<BuiltReel>("reel", () => storage), () => null);
-    expect(reloaded.get().done).toEqual(done);
-    reloaded.clear();
-    expect(reloaded.get().done).toBeNull();
-    expect(createReelBuilds(createDraftStore<BuiltReel>("reel", () => storage), () => null).get().done).toBeNull();
-  });
-
-  it("a failed build leaves nothing running and nothing half-done", async () => {
-    const target = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    const builds = createReelBuilds(createDraftStore<BuiltReel>("reel", () => memoryStorage()), () => target);
-    await expect(builds.run({ listingId: "L1", audioUrl: "a" }, async () => Promise.reject(new Error("upload failed")))).rejects.toThrow(/upload failed/);
-    expect(builds.get()).toEqual({ stage: null, done: null });
-    expect(target.removeEventListener).toHaveBeenCalledTimes(1);
-  });
-
-  it("Reels reads the shared build and only offers a story for 3 to 60 seconds", () => {
-    const page = read("components/studio/reels/Reels.tsx");
-    expect(page).toMatch(/useSyncExternalStore\(reelBuilds\.subscribe, reelBuilds\.get/);
-    expect(page).toMatch(/reelBuilds\.run\(/);
-    expect(page).toMatch(/durationSec: reel\.durationSec \}\)/); // registerReel gets the length
-    expect(page).toMatch(/disabled=\{posting !== null \|\| !storyOk\}/);
-    // The failure case from the review: a 58 s preview with a 59.8 s narration is a 60.4 s reel.
-    expect(storyVideoProblem(60.4, "this reel")).not.toBeNull();
-    expect(storyVideoProblem(59.8, "this reel")).toBeNull();
   });
 });
 
@@ -206,30 +146,6 @@ describe("Chrome's install offer", () => {
   });
 });
 
-describe("the glass palette strip", () => {
-  const look = { style: "glass" as const, palette: "egypt", glass: "frost" as const, format: "ig_portrait" as const, shot: "https://ik.imagekit.io/shemoqmedi/listings/a/cover.webp" };
-
-  it("doesn't fetch a backdrop per palette; the screenshot is one URL for every palette", () => {
-    expect(miniFetchesAssets({ style: "glass" })).toBe(false);
-    expect(miniFetchesAssets({ style: "swiss" })).toBe(true);
-    // Palettes differ in the assets URL, never in the screenshot the browser loads.
-    expect(assetsUrl(look)).not.toBe(assetsUrl({ ...look, palette: "night" }));
-    expect(previewShotUrl(look.shot)).toBe(`${look.shot}?tr=w-1600%2Cf-jpg`);
-    expect(previewShotUrl("https://quiet-owl.convex.cloud/api/storage/abc")).toBe("https://quiet-owl.convex.cloud/api/storage/abc");
-    expect(previewShotUrl(null)).toBeNull();
-    // A flat style's "auto" asks one URL whatever glass variant was last picked.
-    const flat = { ...look, style: "swiss" as const, palette: "auto" };
-    expect(assetsUrl({ ...flat, glass: "liquid" })).toBe(assetsUrl({ ...flat, glass: "tint" }));
-  });
-
-  it("the strip's small copies read the cache only in glass", () => {
-    const stage = read("components/studio/create/Stage.tsx");
-    expect(stage).toMatch(/<Mini look=\{looks\[i\]\} width=\{width\} fetchAssets=\{miniFetchesAssets\(looks\[i\]\)\} \/>/);
-    expect(stage).toMatch(/shotUrl: previewShotUrl\(look\.shot\)/);
-    expect(read("components/studio/create/useAssets.ts")).toMatch(/if \(url && allowFetch\) load\(url\)/);
-  });
-});
-
 describe("the Settings sheet's messages", () => {
   it("push and sign-out outcomes show inside the sheet, not as toasts under its backdrop", () => {
     const sheet = read("components/studio/SettingsSheet.tsx");
@@ -271,17 +187,6 @@ describe("tap targets", () => {
   });
 });
 
-describe("the pinned preview while typing", () => {
-  it("shrinks to a thumbnail while a field of its step has focus", () => {
-    const css = read("app/studio/studio.css");
-    const rule = /\.st-step:has\(:is\(input, textarea, select\):focus\) \.st-stage-sticky \.st-stage-box \{ --maxh: min\(16dvh, (\d+)px\); \}/.exec(css);
-    expect(rule).not.toBeNull();
-    // iPhone SE with the keyboard up leaves about 360px: top bar (56 + 20) + 120 + padding still leaves room for the field.
-    expect(56 + 20 + Number(rule![1]) + 12).toBeLessThan(360 - 88);
-    expect(css).toMatch(/\.st-step:has\(:is\(input, textarea, select\):focus\) \.st-stage-sticky \.st-stage-meta \{ display: none; \}/);
-  });
-});
-
 describe("the admin's More sheet", () => {
   it("has a real backdrop that takes the tap, not a shadow the tap goes through", () => {
     const css = read("app/globals.css");
@@ -307,5 +212,18 @@ describe("unknown Studio paths", () => {
     }
     expect((thrown as { digest?: string }).digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
     expect(read("app/studio/not-found.tsx")).toMatch(/Studio home/);
+  });
+});
+
+describe("the old Reels page", () => {
+  it("redirects to Create, where videos are uploaded now (old links and pushes land there)", () => {
+    let thrown: unknown;
+    try {
+      ReelsPage();
+    } catch (err) {
+      thrown = err;
+    }
+    // next/navigation's redirect() throws: "NEXT_REDIRECT;<type>;<url>;<status>;".
+    expect((thrown as { digest?: string }).digest).toMatch(/^NEXT_REDIRECT;[a-z]+;\/create;/);
   });
 });

@@ -1,5 +1,5 @@
 // The two hosts this one Next app serves (proxy.ts routes between them):
-// the Studio (social posts, graphics, reels) and the admin (everything else).
+// the Studio (social posts, their pictures and videos) and the admin (everything else).
 // Shared by Next (manifest, nav links) and Convex (push deep links), so it
 // must stay free of Node and browser imports.
 
@@ -52,9 +52,4 @@ export function studioUrl(path = "/") {
 /** A post in the Studio queue (opened on top): where post pushes link. */
 export function studioPostUrl(id: string) {
   return studioUrl(`/queue?post=${encodeURIComponent(id)}`);
-}
-
-/** A reel draft in the Studio's reel editor: where "Reel draft ready to render" pushes link. */
-export function studioReelUrl(id: string) {
-  return studioUrl(`/reels?draft=${encodeURIComponent(id)}`);
 }

@@ -13,7 +13,7 @@ import { AmbientProvider } from "./Ambient";
 import { PortalContext, TitleContext } from "./chrome";
 import { Droplet } from "./Droplet";
 import { useMedia } from "./hooks";
-import { ArrowIcon, BellIcon, GearIcon, HomeIcon, MoonIcon, PlusIcon, QueueIcon, ReelIcon, SunIcon } from "./icons";
+import { ArrowIcon, BellIcon, GearIcon, HomeIcon, MoonIcon, PlusIcon, QueueIcon, SunIcon } from "./icons";
 import { useLiquid } from "./liquid";
 import { SettingsSheet } from "./SettingsSheet";
 import { setThemePref, syncThemeChrome, useTheme } from "./theme";
@@ -51,7 +51,6 @@ const TABS = [
   { href: "/", label: "Home", Icon: HomeIcon },
   { href: "/queue", label: "Queue", Icon: QueueIcon },
   { href: "/create", label: "Create", Icon: PlusIcon },
-  { href: "/reels", label: "Reels", Icon: ReelIcon },
   { href: "/reminders", label: "Reminders", Icon: BellIcon },
 ] as const;
 

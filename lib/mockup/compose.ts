@@ -48,11 +48,21 @@ export type MockupRecipe = {
   background?: { default: string } | null;
   /** Scenes with a coloured object that can be repainted: what to call it, and its own colour. */
   tint?: { label: string; ref: string } | null;
+  /**
+   * The flat background reaches all four edges of the photo, so the scene can
+   * be drawn smaller than the picture (the Studio's taller post shapes): the
+   * renderer repeats the edge pixels, which is seamless only there.
+   */
+  extend?: boolean;
   /** The screen's light on the room (stage screens), drawn blurred with multiply. */
   spill?: { opacity: number; quad: Quad }[];
   /** Framing for a 16:9 cover, and how the screenshot fits (posters fill the paper, devices default to full width). */
   defaults: { zoom: number; panX: number; panY: number; fit?: "width" | "fill" };
 };
+
+/** The framing's zoom range: 1 covers the picture; below 1 only for a scene that can extend (recipe.extend). */
+export const ZOOM_MAX = 2.2;
+export const ZOOM_OUT_MIN = 0.4;
 
 export type MockupView = {
   zoom: number;

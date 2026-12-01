@@ -1,6 +1,7 @@
 // The Studio app's pure helpers (lib/studio): Tbilisi times for the schedule
-// and reminder sheets, caption counters and limits, first-draft captions,
-// which actions a queued post offers, and what the Create page sends.
+// and reminder sheets, caption counters and limits, first-draft captions, and
+// which actions a queued post offers. The Create page's picture and video
+// helpers (postImage, postVideo) are in tests/studioPosts.test.ts.
 import { describe, expect, it } from "vitest";
 import { CAPTION_MAX as SERVER_MAX } from "../convex/social";
 import { STORY_NETWORKS as SERVER_STORY_NETWORKS } from "../convex/lib/socialApi";
@@ -18,17 +19,6 @@ import {
 } from "../lib/studio/captions";
 import { asUrl, draftCaptions, storyCaption, type DraftSource } from "../lib/studio/drafts";
 import { nextScheduled, parseQueueTab, postActions, type QueuePostLike } from "../lib/studio/queue";
-import {
-  assetsUrl,
-  formatFor,
-  initialFields,
-  kindFor,
-  outputAllowed,
-  renderArgs,
-  renderKey,
-  templatesFor,
-  type Design,
-} from "../lib/studio/create";
 import { formatTbilisi, parseTbilisiInput, quickTimes, relativeTime, suggestedTime, toTbilisiInput } from "../lib/studio/time";
 
 const MIN = 60_000;
@@ -202,83 +192,5 @@ describe("the queue", () => {
     expect(nextScheduled(posts)?.id).toBe("c");
     expect(nextScheduled([...posts, { id: "d", status: "scheduled", scheduledFor: null }])?.id).toBe("d");
     expect(nextScheduled([posts[1]])).toBeNull();
-  });
-});
-
-describe("the Create page", () => {
-  const design: Design = {
-    source: "listing",
-    output: "single",
-    template: "new_listing",
-    format: "ig_portrait",
-    style: "swiss",
-    palette: "house",
-    glass: "frost",
-    fields: { title: " Floema ", studio: "Lumen", tagline: "", url: "floema.com" },
-    carouselFields: { quote: "", juror: "", role: "", cta: "" },
-    shot: "https://ik.imagekit.io/shemoqmedi/a.webp",
-    listingId: "listing123",
-  };
-
-  it("fetches preview assets only for glass and auto", () => {
-    expect(assetsUrl({ ...design, palette: "house" })).toBeNull();
-    expect(assetsUrl({ ...design, palette: "auto" })).toBe(`/api/graphics/assets?palette=auto&glass=frost&format=ig_portrait&shot=${encodeURIComponent(design.shot!)}`);
-    expect(assetsUrl({ ...design, palette: "auto", shot: null })).toBeNull();
-    expect(assetsUrl({ ...design, style: "glass", shot: null })).toBe("/api/graphics/assets?palette=house&glass=frost&format=ig_portrait");
-  });
-
-  it("renders a single image with its filled fields and screenshot", () => {
-    expect(renderArgs(design)).toEqual({
-      template: "new_listing",
-      format: "ig_portrait",
-      palette: "house",
-      style: "swiss",
-      glass: undefined,
-      fields: { title: "Floema", studio: "Lumen", url: "floema.com" },
-      imageUrls: [design.shot],
-      carousel: undefined,
-      listingId: undefined,
-    });
-    expect(renderArgs({ ...design, template: "call_jury", style: "glass" })).toMatchObject({ glass: "frost", imageUrls: [design.shot] });
-    expect(renderArgs({ ...design, output: "story" }).format).toBe("story");
-  });
-
-  it("renders a carousel from the listing", () => {
-    expect(renderArgs({ ...design, output: "carousel", carouselFields: { quote: "Lovely", juror: "", role: "", cta: "" } })).toEqual({
-      template: "new_listing",
-      format: "ig_portrait",
-      palette: "house",
-      style: "swiss",
-      glass: undefined,
-      fields: { quote: "Lovely" },
-      carousel: true,
-      listingId: "listing123",
-    });
-    expect(outputAllowed("carousel", "listing")).toBe(true);
-    expect(outputAllowed("carousel", "announcement")).toBe(false);
-    expect(outputAllowed("story", "free")).toBe(true);
-  });
-
-  it("marks a render stale when anything it depends on changes", () => {
-    const key = renderKey(design);
-    expect(renderKey({ ...design })).toBe(key);
-    expect(renderKey({ ...design, fields: { ...design.fields, title: "Other" } })).not.toBe(key);
-    expect(renderKey({ ...design, palette: "night" })).not.toBe(key);
-    // The carousel's own text doesn't touch a single image.
-    expect(renderKey({ ...design, carouselFields: { quote: "x" } })).toBe(key);
-  });
-
-  it("keeps feed formats Instagram accepts, and picks templates and kinds per source", () => {
-    expect(formatFor("single", "story")).toBe("ig_portrait");
-    expect(formatFor("single", "square")).toBe("square");
-    expect(formatFor("story", "square")).toBe("story");
-    expect(formatFor("carousel", "link")).toBe("ig_portrait");
-    expect(templatesFor("award")[0]).toBe("award");
-    expect(new Set(templatesFor("free")).size).toBe(templatesFor("free").length);
-    // Approving a new_listing post emails the studio: listing posts made here are custom.
-    expect(kindFor("listing")).toBe("custom");
-    expect(kindFor("award")).toBe("award");
-    expect(kindFor("call_jury")).toBe("call_jury");
-    expect(initialFields().award.tier).toBe("SOTD");
   });
 });

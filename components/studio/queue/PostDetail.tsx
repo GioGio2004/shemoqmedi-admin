@@ -8,7 +8,7 @@ import { NETWORKS, NETWORK_LABEL, captionsFit, type Network } from "@/lib/studio
 import { KIND_LABEL } from "@/lib/studio/queue";
 import { formatTbilisi, relativeTime } from "@/lib/studio/time";
 import { CaptionEditor, StoryNetworks } from "../CaptionEditor";
-import { AlertIcon, CheckIcon, ClockIcon, ExternalIcon } from "../icons";
+import { AlertIcon, CheckIcon, ClockIcon, ExternalIcon, TrashIcon } from "../icons";
 import { Lightbox } from "../Lightbox";
 import { reducedMotion, springs } from "../liquid";
 import { Segmented, SheetError, Sheet, Switch } from "../ui";
@@ -27,11 +27,11 @@ import { accountName, formatText, listNames, postTitle, statusKey, statusWord, t
  * card, after the first answer from a ?post= link. A link to a post that
  * doesn't exist throws, for the queue's error boundary.
  */
-export function PostDetail({ id, initial, open, onClose, now, channels, from }: { id: string; initial: Post | null; open: boolean; onClose: () => void; now: number; channels: Channels; from: OpenFrom | null }) {
+export function PostDetail({ id, initial, open, onClose, onDeleted, now, channels, from }: { id: string; initial: Post | null; open: boolean; onClose: () => void; onDeleted: () => void; now: number; channels: Channels; from: OpenFrom | null }) {
   const live = useQuery(api.social.get, { id: id as Id<"socialPosts"> });
   const post = live ?? initial;
   if (!post) return null;
-  return <DetailSheet post={post} detail={live} open={open} onClose={onClose} now={now} channels={channels} from={from} />;
+  return <DetailSheet post={post} detail={live} open={open} onClose={onClose} onDeleted={onDeleted} now={now} channels={channels} from={from} />;
 }
 
 /** The card's picture flies into the sheet's (phones; the sheet slides up meanwhile). */
@@ -66,8 +66,8 @@ function flyGhost(src: HTMLElement, tgt: HTMLElement) {
 
 type Net2 = "instagram" | "facebook";
 
-function DetailSheet({ post, detail, open, onClose, now, channels, from }: { post: Post; detail: PostDetailData | undefined; open: boolean; onClose: () => void; now: number; channels: Channels; from: OpenFrom | null }) {
-  const c = usePostControls(post, now, { onRejected: onClose });
+function DetailSheet({ post, detail, open, onClose, onDeleted, now, channels, from }: { post: Post; detail: PostDetailData | undefined; open: boolean; onClose: () => void; onDeleted: () => void; now: number; channels: Channels; from: OpenFrom | null }) {
+  const c = usePostControls(post, now, { onRejected: onClose, onDeleted });
   const { draft, setDraft, captions, dirty } = useCaptionDraft(post);
   const uid = useId();
   const car = useRef<CarouselControl>(null);
@@ -227,6 +227,13 @@ function DetailSheet({ post, detail, open, onClose, now, channels, from }: { pos
                   })}
                 </div>
               )}
+            </section>
+
+            <section className="st-queue-sec st-queue-delete">
+              <button type="button" className="st-btn st-btn-quiet st-btn-danger st-btn-sm" onClick={c.askDelete} disabled={busyAny || actions.publishing}>
+                <TrashIcon size={17} /> Delete post
+              </button>
+              <p className="st-note">{actions.publishing ? "It is being published right now: delete it once that is done." : post.status === "sent" ? "Removes it from the Studio. It stays on the networks." : "Removes it from the Studio for good."}</p>
             </section>
           </div>
         </div>

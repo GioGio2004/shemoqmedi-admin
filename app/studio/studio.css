@@ -568,33 +568,8 @@ a.st-tile:active, button.st-tile:active { transform: scale(.985); transition-dur
 .st-create-side { position: sticky; top: calc(var(--st-safe-t) + var(--st-top-h) + 20px); display: grid; gap: 14px; }
 .st-step { display: grid; gap: 14px; padding: 22px 0; box-shadow: inset 0 .5px 0 var(--st-hair); }
 .st-step:first-child { box-shadow: none; padding-top: 4px; }
-.st-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@media (min-width: 640px) { .st-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.st-option { display: grid; gap: 3px; align-content: center; min-height: 60px; padding: 10px 14px; border: 0; border-radius: 20px; text-align: left; color: var(--st-ink); background: var(--st-btn-glass); -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); font: 600 14px/1.2 var(--st-font); letter-spacing: -.01em; }
-.st-option small { font-size: 12px; font-weight: 400; color: var(--st-ink-2); }
-.st-option[aria-pressed="true"] { color: var(--st-on-accent); background: var(--st-pri-bg); box-shadow: var(--st-pri-shadow); --st-spot: var(--st-pri-spot); --st-ripple: var(--st-pri-ripple); }
-.st-option[aria-pressed="true"] small { color: inherit; opacity: .65; }
-.st-option:disabled { opacity: .35; cursor: default; }
 
-.st-stage { display: grid; justify-items: center; gap: 8px; }
-.st-stage-sticky { position: sticky; top: calc(var(--st-top-h) + var(--st-safe-t)); z-index: 6; margin: 0 -16px; padding: 10px 16px 8px; background-color: var(--st-glass-strong); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 -.5px 0 var(--st-hair); }
-.st-stage-box { --maxh: 38dvh; position: relative; width: min(100%, calc(var(--maxh) * var(--ar))); aspect-ratio: var(--ar); overflow: hidden; border-radius: 14px; background: var(--st-ph); box-shadow: var(--st-ring), var(--st-shadow-sm); }
-@media (min-width: 1000px) { .st-stage-box { --maxh: 62dvh; } }
-/* Typing in Step 04 on a phone: the keyboard takes about half the screen and
-   dvh doesn't shrink for it, so the pinned preview would cover the field
-   being typed in. While a field of the step has focus, the preview shrinks to
-   a thumbnail (still live) and its meta line goes. */
-.st-step:has(:is(input, textarea, select):focus) .st-stage-sticky { padding-block: 6px; }
-.st-step:has(:is(input, textarea, select):focus) .st-stage-sticky .st-stage-box { --maxh: min(16dvh, 120px); }
-.st-step:has(:is(input, textarea, select):focus) .st-stage-sticky .st-stage-meta { display: none; }
-.st-stage-box > div { position: absolute !important; inset: 0 auto auto 0; }
-.st-stage-meta { display: flex; justify-content: space-between; gap: 8px; width: 100%; font-size: 12px; color: var(--st-ink-2); font-variant-numeric: tabular-nums; }
-.st-swatch-box { position: relative; overflow: hidden; border-radius: 8px; background: var(--st-ph); box-shadow: var(--st-ring); }
-.st-progress { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: var(--st-chip-bg); }
-.st-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--st-ink); transition: width .25s; }
-.st-progress[data-indeterminate="true"] > span { width: 30%; animation: st-indet 1.1s var(--st-ease) infinite; }
-
-/* ── Reels ──────────────────────────────────────────────────────────────── */
+/* ── Split ──────────────────────────────────────────────────────────────── */
 .st-split { display: grid; gap: 16px; }
 @media (min-width: 1000px) { .st-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; } }
 .st-panel { display: grid; gap: 16px; padding: 18px; border-radius: 28px; }

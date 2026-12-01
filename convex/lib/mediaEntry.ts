@@ -1,21 +1,22 @@
 // How the APIs describe media rows: their role (from where they were stored),
-// folder, size and design recipe. Shared by the MCP tools (mcp.ts list_media,
-// find_reel, get_post) and the Studio's queries (media.ts, social.ts get).
+// folder, size and, for a Studio mockup, what it was made from. Shared by the
+// MCP tools (mcp.ts list_media, find_reel, get_post) and the Studio's queries
+// (media.ts, social.ts get).
 
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { MEDIA_ROLES, type MediaRole } from "../../lib/mediaRoles";
-import { rowUrl } from "./media";
-import { designView, type DesignView, type MediaDetail } from "./design";
+import { mediaUrl, rowUrl } from "./media";
+import { vMockup } from "./mockup";
 
 export const mediaRole = v.union(...MEDIA_ROLES.map((r) => v.literal(r)));
 
 /**
  * What a media row is, from where it was stored:
- *   /social/graphics/…               graphic   (render_graphic, Studio renders and uploads)
- *   /social/carousels/<label>-<id>/  carousel  (render_carousel slides)
- *   /social/<slug>/<slug>-reel-….mp4 reel      (built on the Voiceover page, R2)
+ *   /social/graphics/…               graphic   (Studio mockups and uploads; older renders)
+ *   /social/carousels/<label>-<id>/  carousel  (older carousel slides)
+ *   /social/<slug>/<slug>-reel-….mp4 reel      (a reel uploaded for a listing, R2)
  *   /listings/<slug>/…               screenshot (image) or preview (video)
  */
 export function roleOf(row: Pick<Doc<"media">, "filePath" | "kind">): MediaRole {
@@ -61,28 +62,40 @@ export function mediaEntryOf(row: Doc<"media">) {
   };
 }
 
-/** A media entry with its recipe (null when it has none: a screenshot, an upload, a render from before recipes). */
-export const mediaEntryWithDesign = v.object({ ...mediaEntry.fields, design: v.union(designView, v.null()) });
+/** How a Studio post image was made from its source (the Cover tool's scene and framing), or null for any other file. */
+export const mediaMockupView = v.union(v.object({ sourceUrl: v.union(v.string(), v.null()), settings: vMockup }), v.null());
 
-/** A row's recipe as the APIs return it (a carousel's listing also by slug). */
-export async function designViewOf(ctx: QueryCtx, row: Doc<"media">): Promise<DesignView | null> {
-  const d = row.design;
-  if (!d) return null;
-  if (d.kind === "graphic" || d.kind === "reel") return d;
-  const listing = d.listingId ? await ctx.db.get(d.listingId) : null;
-  return { ...d, listingSlug: listing?.slug ?? null };
+/** What the APIs say about one URL: its media row's id and size, and its mockup recipe (all null for a file we don't hold). */
+export const mediaDetail = v.object({
+  url: v.string(),
+  mediaId: v.union(v.id("media"), v.null()),
+  kind: v.union(v.literal("image"), v.literal("video"), v.null()),
+  width: v.union(v.number(), v.null()),
+  height: v.union(v.number(), v.null()),
+  durationSec: v.union(v.number(), v.null()),
+  mockup: mediaMockupView,
+});
+export type MediaDetail = Infer<typeof mediaDetail>;
+
+/** A media entry that says whether it is a mockup (its source and settings). */
+export const mediaEntryWithMockup = v.object({ ...mediaEntry.fields, mockup: mediaMockupView });
+
+/** A row's mockup recipe as the APIs return it. */
+export async function mockupViewOf(ctx: QueryCtx, row: Doc<"media">) {
+  if (!row.mockupOf || !row.mockup) return null;
+  return { sourceUrl: await mediaUrl(ctx, row.mockupOf), settings: row.mockup };
 }
 
-/** The media row behind a URL: a valid one first, one with a recipe first among those. */
+/** The media row behind a URL: a valid one first, one with a mockup recipe first among those. */
 export async function rowByUrl(ctx: QueryCtx, url: string) {
   const rows = (await ctx.db
     .query("media")
     .withIndex("by_url", (q) => q.eq("url", url))
     .take(10)).filter((r) => !r.invalid);
-  return rows.find((r) => r.design) ?? rows[0] ?? null;
+  return rows.find((r) => r.mockup) ?? rows[0] ?? null;
 }
 
-/** Id, size and recipe of each URL, in order (nulls for a URL we don't hold: an outside link, an older Convex file). */
+/** Id, size and mockup recipe of each URL, in order (nulls for a URL we don't hold: an outside link, an older Convex file). */
 export async function mediaDetails(ctx: QueryCtx, urls: readonly string[]): Promise<MediaDetail[]> {
   return await Promise.all(
     urls.map(async (url) => {
@@ -94,7 +107,7 @@ export async function mediaDetails(ctx: QueryCtx, urls: readonly string[]): Prom
         width: row?.width ?? null,
         height: row?.height ?? null,
         durationSec: row?.durationSec ?? null,
-        design: row ? await designViewOf(ctx, row) : null,
+        mockup: row ? await mockupViewOf(ctx, row) : null,
       };
     }),
   );

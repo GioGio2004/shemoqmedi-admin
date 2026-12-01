@@ -4,7 +4,7 @@ The social desk is how Shemoqmedi posts to Facebook, Instagram, Threads and Link
 
 1. A cron job or an event inserts a row in the `socialPosts` table with status `waiting`. The row carries `facts`: plain data about the site, studio, award and links.
 2. An admin is told by push (and a morning email) that posts are waiting.
-3. Claude (MCP connector) or an admin (Studio queue) writes captions per network and attaches graphics or a reel.
+3. Claude (MCP connector) or an admin (Studio queue) writes captions per network. The pictures and videos are made or added by an admin in the Studio. Claude cannot make pictures; it can only attach finished files by their public URL.
 4. An admin approves. The post becomes `scheduled` and `publish.post` runs now or at the post's publish time.
 5. `publish.post` posts to every network that has a caption and a connected account, then marks the post `sent`, `failed` or `approved`.
 
@@ -64,8 +64,11 @@ All of these live in `convex/social.ts`. The Studio calls them with a Clerk sess
 | Unschedule | `unschedulePost` | `scheduled` back to `waiting`. Keeps the publish time. |
 | Reject | `rejectPost` | Any status except `sent`. Cancels a scheduled job. |
 | Retry | `retryPost` | For `failed`, `approved`, `sent` with skipped networks, or a `scheduled` post whose run died. Only networks not yet sent are tried. |
+| Delete | `deletePost` | Studio only (`social.remove`); the connector cannot delete. Any status. Cancels a scheduled job. What already went out stays on the networks, and the post's files stay stored. |
 
-Edits and approvals are refused while a publish run holds the post ("being published right now").
+Edits, approvals and deletes are refused while a publish run holds the post ("being published right now").
+
+A deleted `new_listing` or `award` post is remembered in the `socialDeleted` table. `social.queueNewListings` and `social.queueAward` check it, so a post an admin deleted is not queued again.
 
 ## Captions and media
 
@@ -138,14 +141,14 @@ Cron `social: channels` runs daily at 04:30 UTC (`channels.daily`): it syncs env
 
 | File | What it does |
 | --- | --- |
-| `convex/social.ts` | Queueing (crons and awards), facts, edit, approve, reject, retry, publish, unschedule, the waiting nudge. |
+| `convex/social.ts` | Queueing (crons and awards), facts, edit, approve, reject, retry, publish, unschedule, delete, the waiting nudge. |
 | `convex/publish.ts` | The publish run: claim, per-network publish, record results, finish and push. |
 | `convex/lib/socialApi.ts` | Facebook, Instagram, Threads and LinkedIn API calls, story and Instagram ratio rules. |
 | `convex/channels.ts` | Connected accounts from env tokens, Threads refresh, LinkedIn expiry emails. |
 | `convex/crons.ts` | Schedules for new listings, calls, roundup, waiting nudge and channel upkeep. |
 | `convex/notify.ts` | `awardAnnounced`, which queues the award post. |
-| `convex/schema.ts` | `socialPosts` and `socialAccounts` tables, kinds, statuses, placement. |
+| `convex/schema.ts` | `socialPosts`, `socialDeleted` and `socialAccounts` tables, kinds, statuses, placement. |
 | `convex/mcp.ts` | MCP-side post functions (create, update, approve, publish, retry, reject). |
 | `lib/mcp/server.ts` | MCP tool definitions and the instructions that require a human yes. |
 | `lib/socialPublishState.ts` | Client-side publishing, stalled and retry state for the queue. |
-| `components/studio/queue/` | The Studio queue where admins edit, approve and retry posts. |
+| `components/studio/queue/` | The Studio queue where admins edit, approve, retry and delete posts. |

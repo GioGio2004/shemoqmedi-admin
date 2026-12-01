@@ -8,7 +8,7 @@ export default function StudioNotFound() {
       <PageHead index="404" section="Studio" title="Not here." />
       <section className="st-glass st-status-lost st-in">
         <span className="st-crow" aria-hidden="true" />
-        <p className="st-lede">This page isn&apos;t part of the Studio. The queue, Create, Reels and Reminders are below.</p>
+        <p className="st-lede">This page isn&apos;t part of the Studio. The queue, Create and Reminders are below.</p>
         <div className="st-row">
           <Link href="/" className="st-btn">
             Studio home

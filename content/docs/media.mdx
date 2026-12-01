@@ -8,8 +8,9 @@ ImageKit re-encodes every new video it delivers, once per browser format. That u
 | --- | --- | --- |
 | Listing screenshots (cover + gallery) | ImageKit, folder `/listings/<slug>/` | The browser, to WebP |
 | Listing preview video | R2, key `listings/<slug>/...mp4` | The browser, with mediabunny |
-| Studio social graphics | ImageKit, folder `/social/graphics/` | The browser or the render route |
-| Voiceover MP3s and reels | R2, key `social/<slug>/...` | Server or browser (see the Studio page) |
+| Studio post pictures | ImageKit, folder `/social/graphics/` | The browser. A JPEG or PNG that is small enough goes up as it is; anything else becomes a JPEG |
+| Studio post videos | R2, key `social/uploads/...mp4` | Nothing when it is already a fitting MP4; otherwise the browser converts it (see the Studio page) |
+| Older reels and voiceover audio | R2, key `social/<slug>/...` | Left by the reel and voiceover tools removed on 2026-12-02. The files are kept |
 | Old files | Convex storage | Not compressed (legacy) |
 
 ## Screenshots: browser → ImageKit
@@ -63,10 +64,10 @@ The duration is kept on the row (`durationSec`). The social desk uses it to chec
 
 Uploads go straight from the browser to storage, so the buckets must allow it.
 
-- **R2 bucket.** Its CORS policy must allow `PUT` from the sites that upload (the admin, the Studio and the storefront) for direct uploads. It must also allow `GET` from the admin and the Studio, because the voiceover and reel tools download previews and MP3s in the browser. When the browser blocks the request, the code shows an error that names the missing rule, for example "Allow PUT from" the current origin.
+- **R2 bucket.** Its CORS policy must allow `PUT` from the sites that upload (the admin, the Studio and the storefront) for direct uploads.
 - **ImageKit.** Uploads go to ImageKit's own upload API with a signature, which accepts browser posts.
 
-<Callout kind="warning">If video uploads or reel builds fail with a network error and no HTTP status, check the R2 bucket's CORS policy first. The browser hides the real answer when CORS blocks it.</Callout>
+<Callout kind="warning">If video uploads fail with a network error and no HTTP status, check the R2 bucket's CORS policy first. The browser hides the real answer when CORS blocks it.</Callout>
 
 ## Where URLs are stored
 
@@ -91,7 +92,8 @@ The `media` table holds one row per file:
 | `kind` | `image` or `video`. |
 | `contentType`, `size`, `width`, `height` | File facts. |
 | `durationSec` | Video length as the browser measured it. |
-| `design` | For Studio graphics: the recipe it was rendered from, so it can be edited again. |
+| `design` | Legacy. Old recipes left by the post styles and the reel editor that were removed on 2026-12-02. Nothing reads it. |
+| `mockupOf`, `mockup` | For a mockup (a listing cover made with the admin's Cover tool, or a scene picture made in the Studio): the row of the original screenshot and the scene settings, so it can be edited again or put back. |
 | `uploadedBy` | The user. Empty for server-side uploads. |
 | `invalid` | Set when the server check failed. Never shown. |
 
@@ -123,13 +125,27 @@ All deletes go through `deleteMedia` in `convex/lib/media.ts`. It deletes the `m
 | Video size | 1280 px wide, about 2 Mbps, 30 fps, no audio | `lib/videoUpload.ts` |
 | ImageKit signature | 30 minutes | `signUpload` |
 | R2 upload URL | 15 minutes | `presignPut` |
-| Studio graphics | JPEG or PNG, 5 MB, at most 4096 px a side | `media.registerSocial` |
+| Studio post picture | JPEG or PNG, 5 MB, at most 4096 px wide and 8192 px tall | `media.registerSocial` |
+| Studio post video | MP4, 100 MB | `SOCIAL_VIDEO_MAX_BYTES` in `convex/media.ts` |
 
 The browser limits and the server limits must stay in sync. The comments in `lib/imagekitUpload.ts` and `lib/videoUpload.ts` say which `LIMITS` value each one mirrors.
 
-## Studio graphics
+## Studio post pictures and videos
 
-The Studio also stores final social graphics on ImageKit, in `/social/graphics/`. `graphics.finalUploadAuth` signs the upload (admins only) and `media.registerSocial` records it. That mutation only accepts files in that folder, keeps the design recipe when there is one, and schedules the same `media.verify` check. `media.recentRenders` lists recent renders and `media.designs` returns sizes and recipes for a list of URLs.
+The Studio stores its post pictures on ImageKit, in `/social/graphics/`. They are images from the device and pictures the Studio made: a screenshot in a photo-mockup scene, or an image with an award badge on it. Pictures made by the old post styles stay in the same folder.
+
+- `media.socialUploadAuth` signs the upload (admins only). The server names the file and fixes the folder.
+- `media.registerSocial` records it. It only accepts JPEG or PNG files in that folder, within the limits above, and schedules the same `media.verify` check.
+- For a scene picture it also takes `source` (the screenshot's URL) and `mockup` (the scene settings). When we hold the source (a listing screenshot or a Studio upload), the row gets `mockupOf` and `mockup`, so the picture can be opened and changed again.
+- `media.recentSocial` lists the Studio's pictures newest first. Each one says whether it is a mockup. A mockup's source screenshot is never listed.
+
+Post videos ("Upload video" in the Studio) go to R2:
+
+- `media.socialVideoUploadUrl` (admins only) returns a presigned PUT URL, valid for 15 minutes, for an MP4 of 100 MB or less. The key looks like `social/uploads/<name>-video-<random>.mp4`.
+- `media.registerSocialVideo` records the file with `store: "r2"` and returns its public URL.
+- It schedules `media.verifySocialVideo`, which sends a `HEAD` request to R2. If the object is missing, too big or not an MP4, the row is marked `invalid` and the object is deleted.
+
+How the Studio makes the pictures and prepares the videos is on the Studio page. The contract is `docs/post-editing.md`.
 
 ## Moving old files
 
@@ -168,7 +184,8 @@ If the ImageKit variables are missing, uploads fail with "Image uploads are not 
 | `components/admin/MediaUpload.tsx` | The admin's file pickers and upload hook |
 | `components/admin/MediaPanel.tsx` | Cover, gallery and video slots on a listing |
 | `components/admin/LegacyMediaMigrator.tsx` | Moves old files to ImageKit and R2 |
-| `components/studio/queue/upload.ts` | Studio: device images to `/social/graphics/` |
+| `components/studio/queue/upload.ts` | Studio: device images and made pictures to `/social/graphics/` |
+| `lib/studio/postVideo.ts` | Studio: post videos, sent as they are or converted, direct R2 upload |
 | `convex/media.ts` | Signing, registering, verifying, deleting, migration |
 | `convex/lib/media.ts` | `mediaUrl`, `deleteMedia`, `vMediaId` |
 | `convex/lib/r2.ts` | R2 presigned PUT, HEAD, DELETE, public URLs |

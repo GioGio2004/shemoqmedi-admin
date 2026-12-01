@@ -7,10 +7,10 @@ import { requireAdmin, requireUser } from "./authHelpers";
 import { LIMITS } from "./lib/taxonomy";
 import { assertMedia, fail, slugify } from "./lib/listingHelpers";
 import { cleanDuration, deleteMedia, isAdminUser, mediaUrl, vMediaId, type MediaActor, type MediaId } from "./lib/media";
-import { R2_LISTING_KEY, deleteObject, headObject, presignPut, r2Configured, r2PublicUrl } from "./lib/r2";
-import { mediaDesign, mediaDetail } from "./lib/design";
+import { R2_LISTING_KEY, R2_SOCIAL_KEY, deleteObject, headObject, presignPut, r2Configured, r2PublicUrl } from "./lib/r2";
+import { vMockup } from "./lib/mockup";
 import { UPLOAD_V2_URL, safeSegment, signUploadParams, uploadChecks } from "./lib/imagekitSign";
-import { designViewOf, mediaDetails, mediaEntryOf, mediaEntryWithDesign, roleOf } from "./lib/mediaEntry";
+import { mediaEntryOf, mediaEntryWithMockup, mockupViewOf, roleOf, rowByUrl } from "./lib/mediaEntry";
 
 // Media pipeline. Screenshots go to ImageKit, preview videos to Cloudflare R2.
 //
@@ -163,17 +163,44 @@ export const register = mutation({
   },
 });
 
-/** Where the Studio's final renders live on ImageKit (graphics.finalUploadAuth signs uploads there). */
+/** Where the Studio's post pictures live on ImageKit (socialUploadAuth signs uploads there). */
 export const SOCIAL_FOLDER = "/social/graphics/";
 
 /**
- * Admin: record a final social graphic the Studio uploaded straight to
- * ImageKit (graphics.finalUploadAuth → browser upload to /social/graphics):
- * a JPEG the browser rendered (with its `design` recipe) or an image the
- * admin picked from the device (no recipe). Only JPEG or PNG files of 5 MB
- * or less in that folder of our own account; verified against ImageKit
- * afterwards like any other upload. Registering the same file again returns
- * its id (and adds the recipe when the row had none).
+ * Admin: signed parameters for the browser to upload a post picture straight
+ * to ImageKit (/social/graphics): a mockup the Studio rendered or an image
+ * picked from the device. registerSocial then records it. The private key
+ * never leaves Convex.
+ */
+export const socialUploadAuth = action({
+  args: { name: v.string(), contentType: v.union(v.literal("image/jpeg"), v.literal("image/png")) },
+  returns: vUploadAuth,
+  handler: async (ctx, { name, contentType }) => {
+    await ctx.runQuery(internal.users.assertAdmin, {});
+    const ext = contentType === "image/png" ? "png" : "jpg";
+    return await signUpload({
+      fileName: `shemoqmedi-post-${safeSegment(name, "post")}.${ext}`,
+      folder: SOCIAL_FOLDER.replace(/\/$/, ""),
+      tags: "social,upload",
+      types: ["image/jpeg", "image/png"],
+    });
+  },
+});
+
+/** The largest post picture: 4096 px wide, and tall enough for a full-page screenshot kept as a mockup's source. */
+export const SOCIAL_MAX_WIDTH = 4096;
+export const SOCIAL_MAX_HEIGHT = 8192;
+
+/**
+ * Admin: record a post picture the Studio uploaded straight to ImageKit
+ * (socialUploadAuth → browser upload to /social/graphics): an image from the
+ * device, or a mockup the browser rendered, with `source` (the URL of the
+ * screenshot it was made from) and `mockup` (the scene, framing, shape and
+ * badge) so it can be opened and changed again. The recipe is kept only when
+ * we hold the source (a listing screenshot, a Studio upload): a mockup of an
+ * outside image is stored like any other picture. Only JPEG or PNG files of 5 MB or less in
+ * that folder of our own account; verified against ImageKit afterwards like
+ * any other upload. Registering the same file again returns its id.
  */
 export const registerSocial = mutation({
   args: {
@@ -184,30 +211,108 @@ export const registerSocial = mutation({
     width: v.number(),
     height: v.number(),
     contentType: v.string(),
-    design: v.optional(mediaDesign),
+    source: v.optional(v.string()),
+    mockup: v.optional(vMockup),
   },
   returns: v.id("media"),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { source, mockup, ...args }) => {
     const user = await requireAdmin(ctx);
     const endpoint = env("IMAGEKIT_URL_ENDPOINT");
     if (!args.url.startsWith(`${endpoint}${SOCIAL_FOLDER}`) || !args.filePath.startsWith(SOCIAL_FOLDER)) {
-      throw new ConvexError("That file is not in the social graphics folder. Render it again.");
+      throw new ConvexError("That file is not in the post pictures folder. Upload it again.");
     }
     if (!/^[A-Za-z0-9_-]{6,64}$/.test(args.fileId)) throw new ConvexError("Invalid upload.");
-    if (args.contentType !== "image/jpeg" && args.contentType !== "image/png") throw new ConvexError("Social graphics are JPEG or PNG files.");
-    if (!(args.width > 0 && args.height > 0 && args.width <= 4096 && args.height <= 4096)) throw new ConvexError("Invalid image size.");
+    if (args.contentType !== "image/jpeg" && args.contentType !== "image/png") throw new ConvexError("Post pictures are JPEG or PNG files.");
+    if (!(args.width > 0 && args.height > 0 && args.width <= SOCIAL_MAX_WIDTH && args.height <= SOCIAL_MAX_HEIGHT)) throw new ConvexError("Invalid image size.");
     checkLimits("image", args.contentType, args.size);
     const existing = await ctx.db
       .query("media")
       .withIndex("by_fileId", (q) => q.eq("fileId", args.fileId))
       .first();
-    if (existing) {
-      if (args.design && !existing.design) await ctx.db.patch(existing._id, { design: args.design });
-      return existing._id;
-    }
-    const id = await ctx.db.insert("media", { ...args, kind: "image", uploadedBy: user._id, createdAt: Date.now() });
+    if (existing) return existing._id;
+    const sourceRow = source && mockup ? await rowByUrl(ctx, source) : null;
+    const recipe = sourceRow && sourceRow.kind === "image" ? { mockupOf: sourceRow._id, mockup } : {};
+    const id = await ctx.db.insert("media", { ...args, ...recipe, kind: "image", uploadedBy: user._id, createdAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.media.verify, { id, fileId: args.fileId, kind: "image", folder: SOCIAL_FOLDER });
     return id;
+  },
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Post videos on R2 (the Studio's "Upload video")
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The largest video a post can carry (an MP4; Instagram and Facebook fetch it from R2). */
+export const SOCIAL_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+const SOCIAL_VIDEO_FOLDER = "social/uploads";
+
+/** Admin: a presigned URL for one direct browser → R2 upload of a post video (an MP4 of 100 MB or less; valid 15 minutes). */
+export const socialVideoUploadUrl = action({
+  args: { name: v.string(), size: v.number() },
+  returns: v.object({ uploadUrl: v.string(), key: v.string() }),
+  handler: async (ctx, { name, size }) => {
+    await ctx.runQuery(internal.users.assertAdmin, {});
+    if (!r2Configured()) throw new ConvexError("Video uploads are not configured on this Convex deployment (R2).");
+    if (!(size > 0) || size > SOCIAL_VIDEO_MAX_BYTES) throw new ConvexError("A post video must be an MP4 of 100 MB or less.");
+    // Random suffix: keys cannot be guessed and a second upload never replaces the first.
+    const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+    const key = `${SOCIAL_VIDEO_FOLDER}/${slugify(name, "video").slice(0, 60)}-video-${suffix}.mp4`;
+    return { uploadUrl: await presignPut(key, 15 * 60, { contentType: "video/mp4", size }), key };
+  },
+});
+
+/** Admin: record an uploaded post video (its size and length, for the story check); returns its id and public URL. */
+export const registerSocialVideo = mutation({
+  args: {
+    key: v.string(),
+    size: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    durationSec: v.optional(v.number()),
+  },
+  returns: v.object({ mediaId: v.id("media"), url: v.string() }),
+  handler: async (ctx, { key, size, width, height, durationSec }) => {
+    const user = await requireAdmin(ctx);
+    if (!R2_SOCIAL_KEY.test(key) || !key.startsWith(`${SOCIAL_VIDEO_FOLDER}/`) || !key.endsWith(".mp4")) throw new ConvexError("That is not a post video upload.");
+    if (!(size > 0) || size > SOCIAL_VIDEO_MAX_BYTES) throw new ConvexError("A post video must be an MP4 of 100 MB or less.");
+    const url = r2PublicUrl(key);
+    if (!url) throw new ConvexError("Video uploads are not configured on this Convex deployment (R2).");
+    const existing = await ctx.db
+      .query("media")
+      .withIndex("by_fileId", (q) => q.eq("fileId", key))
+      .first();
+    if (existing) return { mediaId: existing._id, url };
+    const mediaId = await ctx.db.insert("media", {
+      store: "r2",
+      fileId: key,
+      url,
+      filePath: `/${key}`,
+      kind: "video",
+      contentType: "video/mp4",
+      size,
+      width,
+      height,
+      durationSec: cleanDuration(durationSec),
+      uploadedBy: user._id,
+      createdAt: Date.now(),
+    });
+    await ctx.scheduler.runAfter(0, internal.media.verifySocialVideo, { id: mediaId, key });
+    return { mediaId, url };
+  },
+});
+
+/** Double-check a registered post video against R2 (it exists, is an MP4, not oversized). */
+export const verifySocialVideo = internalAction({
+  args: { id: v.id("media"), key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { id, key }) => {
+    const file = await headObject(key); // throws (and retries) on R2 errors
+    const ok = !!file && file.contentType.startsWith("video/mp4") && file.size > 0 && file.size <= SOCIAL_VIDEO_MAX_BYTES;
+    if (!ok) {
+      await ctx.runMutation(internal.media.markInvalid, { id });
+      if (file) await deleteObject(key);
+    }
+    return null;
   },
 });
 
@@ -527,12 +632,9 @@ const serverFile = v.object({
   height: v.optional(v.number()),
 });
 
-/**
- * Record an ImageKit file uploaded server-side (importer, CLI, graphics.ts
- * renders with their `design` recipe); no user session.
- */
+/** Record an ImageKit file uploaded server-side (importer, CLI); no user session. */
 export const registerInternal = internalMutation({
-  args: { ...serverFile.fields, design: v.optional(mediaDesign) },
+  args: serverFile.fields,
   returns: v.id("media"),
   handler: async (ctx, args) => {
     checkLimits(args.kind, args.contentType, args.size);
@@ -540,60 +642,40 @@ export const registerInternal = internalMutation({
       .query("media")
       .withIndex("by_fileId", (q) => q.eq("fileId", args.fileId))
       .first();
-    if (existing) {
-      if (args.design && !existing.design) await ctx.db.patch(existing._id, { design: args.design });
-      return existing._id;
-    }
+    if (existing) return existing._id;
     return await ctx.db.insert("media", { ...args, createdAt: Date.now() });
   },
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Design recipes and recent renders (the Studio's post editor)
+// Recent post pictures (the Studio's post editor)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** At most this many URLs per designs call (a post has at most 10 media). */
-export const DESIGNS_MAX = 50;
+/** How far back recentSocial looks (newest rows first); the media table has no role index. */
+const RECENT_SCAN = 2000;
 
 /**
- * Admin: id, size and design recipe of each URL, in the order given (one
- * entry per URL; mediaId, sizes and design null for a file we don't hold).
- * The recipe says how the graphic was rendered (convex/lib/design.ts).
+ * Admin: the post pictures made or uploaded in the Studio, newest first
+ * (/social/graphics: mockups, device uploads and older renders; older carousel
+ * slides too), each saying whether it is a mockup. Never invalid files or
+ * videos, and never a mockup's source screenshot. Limit 1-100 (default 30).
  */
-export const designs = query({
-  args: { urls: v.array(v.string()) },
-  returns: v.array(mediaDetail),
-  handler: async (ctx, { urls }) => {
-    await requireAdmin(ctx);
-    if (urls.length > DESIGNS_MAX) fail(`At most ${DESIGNS_MAX} URLs at once.`);
-    return await mediaDetails(ctx, urls);
-  },
-});
-
-/** How far back recentRenders looks (newest rows first); the media table has no role index. */
-const RENDER_SCAN = 2000;
-
-/**
- * Admin: rendered and uploaded social images, newest first (role graphic:
- * /social/graphics, which holds renders and Studio uploads; role carousel:
- * carousel slides), each with its recipe or null. Never invalid files or
- * videos. `role` narrows to one of the two; limit 1-100 (default 30).
- */
-export const recentRenders = query({
-  args: { role: v.optional(v.union(v.literal("graphic"), v.literal("carousel"))), limit: v.optional(v.number()) },
-  returns: v.array(mediaEntryWithDesign),
-  handler: async (ctx, { role, limit }) => {
+export const recentSocial = query({
+  args: { limit: v.optional(v.number()) },
+  returns: v.array(mediaEntryWithMockup),
+  handler: async (ctx, { limit }) => {
     await requireAdmin(ctx);
     const n = Math.min(Math.max(Math.floor(limit ?? 30), 1), 100);
-    const rows = await ctx.db.query("media").order("desc").take(RENDER_SCAN);
+    const rows = await ctx.db.query("media").order("desc").take(RECENT_SCAN);
+    const sources = new Set(rows.map((row) => row.mockupOf).filter((id) => !!id));
     const picked = rows
       .filter((row) => {
-        if (row.invalid || row.kind !== "image") return false;
+        if (row.invalid || row.kind !== "image" || sources.has(row._id)) return false;
         const r = roleOf(row);
-        return role ? r === role : r === "graphic" || r === "carousel";
+        return r === "graphic" || r === "carousel";
       })
       .slice(0, n);
-    return await Promise.all(picked.map(async (row) => ({ ...mediaEntryOf(row), design: await designViewOf(ctx, row) })));
+    return await Promise.all(picked.map(async (row) => ({ ...mediaEntryOf(row), mockup: await mockupViewOf(ctx, row) })));
   },
 });
 

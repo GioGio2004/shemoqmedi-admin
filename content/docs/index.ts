@@ -48,7 +48,7 @@ export const SECTIONS: DocSection[] = [
     blurb: "The tools the team works in every day.",
     pages: [
       { slug: "admin", title: "Admin", summary: "The admin app page by page, and how roles work.", keywords: ["dashboard", "review", "roles", "setRole"], load: () => import("./admin.mdx") },
-      { slug: "studio", title: "Studio", summary: "Where posts, graphics and reels are made and published.", keywords: ["queue", "graphics", "reels", "publish", "push"], load: () => import("./studio.mdx") },
+      { slug: "studio", title: "Studio", summary: "Where posts are made from photo-mockup pictures and videos, then published.", keywords: ["queue", "create", "mockup", "badge", "video", "publish", "push"], load: () => import("./studio.mdx") },
       { slug: "media", title: "Media pipeline", summary: "How screenshots and videos get from a laptop to the site.", keywords: ["imagekit", "r2", "webp", "video", "upload"], load: () => import("./media.mdx") },
     ],
   },

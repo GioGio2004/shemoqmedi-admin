@@ -26,7 +26,7 @@ export class UploadError extends Error {
   override name = "UploadError";
 }
 
-/** A v2 signed upload from Convex (media.uploadAuth, graphics.finalUploadAuth). */
+/** A v2 signed upload from Convex (media.uploadAuth, media.socialUploadAuth). */
 export type UploadAuth = {
   token: string;
   uploadUrl: string;

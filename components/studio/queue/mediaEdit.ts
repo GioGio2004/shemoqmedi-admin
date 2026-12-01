@@ -1,20 +1,20 @@
 // The post sheet's media editor, as pure functions (tests/postSheetMedia.test.ts):
 // the new media list for a replace / move / remove / add (social.update takes
-// the whole list), a carousel recipe's set, the Feed / Story switch rules, the
-// labels each item shows, the optimistic copy of social.get, the Create
-// edit-mode links and the checks for an image picked from the device.
+// the whole list), the Feed / Story switch rules, the labels each item shows,
+// the optimistic copy of social.get and the checks for an image picked from
+// the device.
 // Contract: docs/post-editing.md. Same rules as the server (convex/social.ts
 // editPost, convex/lib/socialApi.ts storyProblem / instagramImageUrl).
 
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { NETWORK_LABEL, type Network } from "@/lib/studio/captions";
-import { isReelItem, reelDesignOf } from "@/lib/studio/reelPost";
 
 export type PostDetailData = FunctionReturnType<typeof api.social.get>;
 export type MediaItem = PostDetailData["media"][number];
 export type MediaDetail = PostDetailData["mediaDetails"][number];
-export type Design = NonNullable<MediaDetail["design"]>;
+/** How a Studio mockup was made: its source screenshot and its settings. */
+export type MockupOf = NonNullable<MediaDetail["mockup"]>;
 
 /** At most this many images or videos per post (server: editPost). */
 export const MEDIA_MAX = 10;
@@ -48,7 +48,7 @@ export function removeItem<T>(list: readonly T[], index: number): T[] {
 }
 
 /** What a picked file brings: a URL, its kind and what it is (role). */
-export type Picked = { kind: "image" | "video"; url: string; role: string; width?: number | null; height?: number | null; durationSec?: number | null; design?: Design | null; mediaId?: MediaDetail["mediaId"] };
+export type Picked = { kind: "image" | "video"; url: string; role: string; width?: number | null; height?: number | null; durationSec?: number | null; mockup?: MockupOf | null; mediaId?: MediaDetail["mediaId"] };
 
 /**
  * Item `index` replaced by `next`: the new URL, kind and role, the old item's
@@ -66,17 +66,6 @@ export function replaceItem(list: readonly MediaItem[], index: number, next: Pic
 export function appendItems(list: readonly MediaItem[], items: readonly Picked[]): MediaItem[] {
   const room = Math.max(0, MEDIA_MAX - list.length);
   return [...list.map(cleanItem), ...items.slice(0, room).map((p) => cleanItem({ kind: p.kind, url: p.url, role: p.role }))];
-}
-
-/** The indexes of the carousel set item `index` belongs to (just [index] for anything else). */
-export function carouselSet(details: readonly (MediaDetail | undefined)[], index: number): number[] {
-  const d = details[index]?.design;
-  if (!d || d.kind !== "carousel") return [index];
-  const out: number[] = [];
-  details.forEach((x, i) => {
-    if (x?.design?.kind === "carousel" && x.design.setId === d.setId) out.push(i);
-  });
-  return out;
 }
 
 const ratioOf = (w: number | null | undefined, h: number | null | undefined) => (w && h ? w / h : null);
@@ -106,7 +95,7 @@ export function storySwitch(media: readonly MediaItem[], details: readonly (Medi
   if (media.length === 0) return { type: "ok", media: [] };
   const problemOf = (i: number) => {
     const d = details[i];
-    if (d?.width && d.height && !isStoryShape(d.width, d.height)) return `A story must be 9:16, and this ${media[i].kind} is ${d.width}x${d.height}. Make a story design first.`;
+    if (d?.width && d.height && !isStoryShape(d.width, d.height)) return `A story must be 9:16, and this ${media[i].kind} is ${d.width}x${d.height}. Make a 9:16 picture first.`;
     if (media[i].kind === "video" && d?.durationSec && (d.durationSec < STORY_VIDEO_MIN || d.durationSec > STORY_VIDEO_MAX)) {
       return `A story video runs 3 to 60 seconds, and this one runs ${Math.round(d.durationSec)} s.`;
     }
@@ -119,7 +108,7 @@ export function storySwitch(media: readonly MediaItem[], details: readonly (Medi
   const fits = media.map((_, i) => i).filter((i) => isStoryShape(details[i]?.width, details[i]?.height) && !problemOf(i));
   if (fits.length === 1) return { type: "pick", index: fits[0], media: [cleanItem(media[fits[0]])], drops: media.length - 1 };
   if (fits.length > 1) return { type: "no", reason: `A story is one image or video, and this post has ${fits.length} that fit 9:16. Remove the others first.` };
-  return { type: "no", reason: `A story is one 9:16 image or video, and none of these ${media.length} is 9:16. Make a story design first.` };
+  return { type: "no", reason: `A story is one 9:16 image or video, and none of these ${media.length} is 9:16. Make a 9:16 picture first.` };
 }
 
 /** Why a story can't take one more item, or null. */
@@ -144,14 +133,28 @@ const ROLE_WORD: Record<string, string> = {
   hook: "Hook",
   preview: "Video",
   voiceover: "Reel",
+  reel: "Reel",
 };
 
-/** "Graphic", "Slide 2 of 6", "Screenshot", "Reel", "Video". */
+/** A video that is a reel (by its role), not a listing's preview. */
+export function isReelItem(m: Pick<MediaItem, "kind" | "role">) {
+  return m.kind === "video" && (m.role === "reel" || m.role === "voiceover");
+}
+
+/** Where a post's first video sits (the card shows its length), or -1. */
+export function firstVideoIndex(media: readonly Pick<MediaItem, "kind">[]) {
+  return media.findIndex((m) => m.kind === "video");
+}
+
+/** "Video · 24 s" (just "Video" until the length is known). */
+export function videoChipText(sec: number | null) {
+  return sec && sec >= 0.5 ? `Video · ${Math.round(sec)} s` : "Video";
+}
+
+/** "Mockup", "Screenshot", "Upload", "Reel", "Video". */
 export function itemTitle(m: MediaItem, d: MediaDetail | undefined) {
-  const design = d?.design;
-  if (design?.kind === "carousel") return `Slide ${design.slideIndex + 1} of ${design.total}`;
-  if (design?.kind === "graphic") return "Graphic";
-  if (isReelItem(m, d)) return "Reel";
+  if (m.kind === "image" && d?.mockup) return "Mockup";
+  if (isReelItem(m)) return "Reel";
   if (m.kind === "video") return "Video";
   if (m.role && ROLE_WORD[m.role]) return ROLE_WORD[m.role];
   if (/\/listings\//.test(m.url)) return "Screenshot";
@@ -166,13 +169,12 @@ export function networksText(networks: readonly Network[] | undefined) {
   return `Only on ${list}`;
 }
 
-/** The small line under an item: its size, whether a design is saved, and what Instagram does with it. */
+/** The small line under an item: its size, its scene when it is a mockup, and what Instagram does with it. */
 export function itemNotes(m: MediaItem, d: MediaDetail | undefined, opts: { instagram: boolean; story: boolean }) {
   const out: string[] = [];
   if (d?.width && d.height) out.push(`${d.width}x${d.height}`);
   if (m.kind === "video" && d?.durationSec) out.push(`${Math.round(d.durationSec)} s`);
-  if (m.kind === "image") out.push(d?.design ? "Design saved" : "No design saved");
-  if (m.kind === "video" && reelDesignOf(d)) out.push("Recipe saved");
+  if (m.kind === "image" && d?.mockup) out.push("Scene saved");
   const nets = networksText(m.networks as Network[] | undefined);
   if (nets) out.push(nets);
   if (!opts.story && opts.instagram && paddedOnInstagram(d)) out.push("Padded with white on Instagram");
@@ -193,29 +195,23 @@ export function itemKeys(media: readonly MediaItem[]) {
   });
 }
 
-/** What Remove says about getting the item back: only renders are in Recent renders. */
+/** What Remove says about getting the item back: Studio pictures stay in Recent. */
 export function removeNote(m: MediaItem, d: MediaDetail | undefined, hasListing: boolean) {
   const what = m.kind === "video" ? "video" : "image";
-  if (reelDesignOf(d)?.draftId) return "It leaves this post. Its draft stays in Reels.";
-  if (m.kind === "image" && (d?.design || m.role === "graphic" || m.role === "carousel")) return "It leaves this post. It stays in Recent renders.";
+  if (m.kind === "image" && (d?.mockup || m.role === "graphic" || m.role === "carousel" || m.role === "upload" || m.role === "mockup")) return "It leaves this post. It stays in Recent.";
   if (hasListing && (m.role === "screenshot" || m.role === "preview" || /\/listings\//.test(m.url))) return `It leaves this post. You can add it back from Listing while the listing still has this ${what}.`;
   return `It leaves this post. You can't add this ${what} back here.`;
 }
 
-/** Whether "Edit design" can open this item in Create ("Redesign" without a recipe; never for a video). */
-export function editLabel(m: MediaItem, d: MediaDetail | undefined) {
+/** What an edit does to a post that was approved, scheduled or failed. */
+export function editResetText(status: string) {
+  return status === "scheduled" ? "This post goes back to Waiting and its schedule is cancelled. You approve it again after." : "This post goes back to Waiting. You approve it again after.";
+}
+
+/** What the Cover tool's button says for this item ("Edit mockup" when its scene is saved); null for a video. */
+export function mockupLabel(m: MediaItem, d: MediaDetail | undefined) {
   if (m.kind === "video") return null;
-  return d?.design ? "Edit design" : "Redesign";
-}
-
-/** Create in edit mode for item `index` (docs/post-editing.md section 5). */
-export function editHref(postId: string, index: number) {
-  return `/create?${new URLSearchParams({ post: postId, item: String(index) })}`;
-}
-
-/** Create in add mode: a new graphic appended to the post. */
-export function addHref(postId: string) {
-  return `/create?${new URLSearchParams({ post: postId, mode: "add" })}`;
+  return d?.mockup ? "Edit mockup" : "Put in a scene";
 }
 
 /**
@@ -227,10 +223,10 @@ export function detailsFor(media: readonly MediaItem[], known: readonly MediaDet
   for (const d of known) byUrl.set(d.url, d);
   for (const p of picked) {
     if (!byUrl.has(p.url)) {
-      byUrl.set(p.url, { url: p.url, mediaId: p.mediaId ?? null, kind: p.kind, width: p.width ?? null, height: p.height ?? null, durationSec: p.durationSec ?? null, design: p.design ?? null });
+      byUrl.set(p.url, { url: p.url, mediaId: p.mediaId ?? null, kind: p.kind, width: p.width ?? null, height: p.height ?? null, durationSec: p.durationSec ?? null, mockup: p.mockup ?? null });
     }
   }
-  return media.map((m) => byUrl.get(m.url) ?? { url: m.url, mediaId: null, kind: m.kind, width: null, height: null, durationSec: null, design: null });
+  return media.map((m) => byUrl.get(m.url) ?? { url: m.url, mediaId: null, kind: m.kind, width: null, height: null, durationSec: null, mockup: null });
 }
 
 /**
@@ -251,9 +247,14 @@ export function optimisticDetail(post: PostDetailData, edit: { media?: MediaItem
 
 // ── An image from the device ─────────────────────────────────────────────
 
-/** ImageKit's social folder takes JPEG or PNG of at most 5 MB and 4096 px a side (media.registerSocial). */
+/**
+ * ImageKit's post pictures folder takes JPEG or PNG of at most 5 MB, 4096 px
+ * wide and 8192 px tall (media.registerSocial): tall enough to keep a
+ * full-page screenshot sharp as a mockup's source.
+ */
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 export const UPLOAD_MAX_SIDE = 4096;
+export const UPLOAD_MAX_HEIGHT = 8192;
 /** Largest file read before converting. */
 export const UPLOAD_INPUT_MAX = 40 * 1024 * 1024;
 
@@ -266,13 +267,13 @@ export function pickedFileProblem(file: { type: string; size: number }) {
   return null;
 }
 
-/** The size to upload at: at most 4096 px a side, the shape kept. */
-export function fitSide(width: number, height: number, max = UPLOAD_MAX_SIDE) {
-  const scale = Math.min(1, max / Math.max(width, height));
+/** The size to upload at: at most 4096 px wide and 8192 px tall, the shape kept. */
+export function fitSide(width: number, height: number, maxWidth = UPLOAD_MAX_SIDE, maxHeight = UPLOAD_MAX_HEIGHT) {
+  const scale = Math.min(1, maxWidth / width, maxHeight / height);
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scaled: scale < 1 };
 }
 
 /** Whether the file goes up as it is (a JPEG or PNG small enough), else it is redrawn as a JPEG. */
 export function uploadAsIs(file: { type: string; size: number }, width: number, height: number) {
-  return (file.type === "image/jpeg" || file.type === "image/png") && file.size <= UPLOAD_MAX_BYTES && Math.max(width, height) <= UPLOAD_MAX_SIDE;
+  return (file.type === "image/jpeg" || file.type === "image/png") && file.size <= UPLOAD_MAX_BYTES && width <= UPLOAD_MAX_SIDE && height <= UPLOAD_MAX_HEIGHT;
 }

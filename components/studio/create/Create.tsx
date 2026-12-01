@@ -1,164 +1,86 @@
 "use client";
 
 import "@/app/studio/screens/create.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showAlert, showError } from "@/components/admin/Alerts";
-import { previewFontFaces } from "@/lib/graphics/preview";
-import { FORMATS, STYLE_INFO, TEMPLATES, TIERS, type FormatId, type Style, type TemplateId } from "@/lib/graphics/spec";
-import { formatDay, storefrontSiteUrl } from "@/lib/storefront";
+import { useMockupLibrary } from "@/components/admin/mockup/parts";
+import { loadShot } from "@/lib/mockup/library";
+import { formatDay } from "@/lib/storefront";
 import { captionedNetworks, captionsFit, captionsForSave, NETWORK_LABEL, type Captions } from "@/lib/studio/captions";
-import {
-  CAROUSEL_FIELDS,
-  DEFAULT_TEMPLATE,
-  FEED_FORMATS,
-  GLASS,
-  OUTPUTS,
-  SOURCES,
-  formatFor,
-  hostOf,
-  kindFor,
-  needsListing,
-  outputAllowed,
-  renderArgs,
-  renderKey,
-  shotFor,
-  shownCarouselFields,
-  shownFields,
-  templatesFor,
-  type Design,
-  type Fields,
-  type GlassId,
-  type Output,
-  type PaletteChoice,
-  type Source,
-} from "@/lib/studio/create";
 import { draftCaptions, storyCaption, type DraftFacts } from "@/lib/studio/drafts";
 import { createDraftStore } from "@/lib/studio/persist";
-import {
-  appendItems,
-  carouselCanRender,
-  describeUpdate,
-  editBlockReason,
-  editDraftId,
-  editFormat,
-  editOutputAllowed,
-  editRenderArgs,
-  editResetText,
-  postTitle,
-  queueUrlFor,
-  replaceItem,
-  sameUrls,
-  targetLabel,
-  targetProblem,
-  type Carry,
-} from "@/lib/studio/postEdit";
-import { postActions } from "@/lib/studio/queue";
+import { FEED_SHAPES, SHAPES, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { uploadPostVideo } from "@/lib/studio/postVideo";
 import { formatTbilisi } from "@/lib/studio/time";
 import { useAmbient } from "../Ambient";
 import { CaptionEditor, StoryNetworks } from "../CaptionEditor";
-import { useMedia, useNow } from "../hooks";
-import { CheckIcon } from "../icons";
+import { useMedia } from "../hooks";
+import { CheckIcon, PlusIcon, ReelIcon, TrashIcon } from "../icons";
+import { ikUrl } from "../media";
+import { EarlierGlyph, LaterGlyph, PlayGlyph } from "../queue/glyphs";
+import { MEDIA_MAX, isStoryShape } from "../queue/mediaEdit";
+import { uploadDeviceImage, uploadMadePicture } from "../queue/upload";
 import { TimeSheet } from "../TimeSheet";
 import { ConfirmSheet, PageHead, Segmented } from "../ui";
-import { EditBanner, type EditMode } from "./EditParts";
-import { FinalStep, type Rendered } from "./FinalStep";
-import { AwardPicker, ListingPicker, type AwardRow } from "./Pickers";
-import { PaletteStrip, PreviewStage, StylePicker, type Look } from "./Stage";
-import { ShotPicker, TextField } from "./TextFields";
+import { BadgeControls, PLAIN_LOOK, PicturePreview, SceneFields, startView, type Look } from "./PictureEditor";
+import { SitePicker } from "./SitePicker";
 
-// Create: one screen, top to bottom. Source → style → output → the live
-// preview with every palette beside it and the text → Render final (the
-// exact JPEGs from the server) → captions → publish, schedule or keep as a
-// draft. Nothing is sent to the server while designing. The work so far is
-// kept on this device (lib/studio/persist.ts) until it becomes a post, so
-// leaving Create, a reload or iOS discarding the app loses nothing.
+// Create: a new post, top to bottom. The site it is about (optional) → its
+// pictures and videos (the site's own, or from this device) → how each
+// picture looks: as it is, or in a photo-mockup scene (the Cover tool: scene,
+// background and device colour, framing) in the post's shape, with the
+// site's award badge → captions → publish, schedule or keep as a draft.
 //
-// Edit mode (`edit`, from /create?post=<id>&item=<i> or &mode=add; see
-// EditCreate.tsx and lib/studio/postEdit.ts): the same steps start from the
-// image's design recipe, and "Update post" (instead of captions and
-// publish) renders into the post's media with social.update. Its draft is
-// kept under its own key, never over the normal Create draft.
+// Uploads go up as they are added, so everything on this page is a URL and
+// the work so far is kept on this device (lib/studio/persist.ts) until it
+// becomes a post. The scene pictures are drawn and uploaded when the post is
+// saved: the scenes themselves never leave this computer.
 
-/** Fields that come from the chosen listing (a new pick replaces any typed over them). */
-const LISTING_KEYS = ["title", "studio", "tagline", "url", "site", "quote", "score"];
+type ImageItem = {
+  key: string;
+  kind: "image";
+  /** The image as it is. */
+  url: string;
+  /** The screenshot a scene uses: the image itself, or a mockup cover's original screenshot. */
+  sourceUrl: string;
+  width: number | null;
+  height: number | null;
+  role: string;
+  look: Look;
+};
+type VideoItem = { key: string; kind: "video"; url: string; width: number | null; height: number | null; durationSec: number | null; role: string };
+type Item = ImageItem | VideoItem;
 
-type Edits = Partial<Record<TemplateId, Fields>>;
+/** A finished picture of an item, for the look and shape it was made with. */
+type Made = { sig: string; url: string };
 
-/** Everything chosen, typed and rendered on this page, as kept between visits. */
+/** Everything chosen and typed on this page, as kept between visits. */
 type CreateDraft = {
-  source: Source;
-  output: Output;
-  template: TemplateId;
-  format: FormatId;
-  style: Style;
-  palette: PaletteChoice;
-  glass: GlassId;
-  edits: Edits;
-  carouselEdits: Fields;
   listingId: Id<"listings"> | null;
-  award: AwardRow | null;
-  shot: string | null;
-  rendered: Rendered | null;
+  items: Item[];
+  shape: MockupFormat;
+  story: boolean;
   captions: Captions | null;
   storyCaps: Captions | null;
-  /** Edit mode: the post's media URLs the edit started from (social.update refuses it over newer media). */
-  base: string[] | null;
-  /** Edit mode: the recipe's inputs Create has no control for. */
-  carry: Carry | null;
+  made: Record<string, Made>;
 };
 
-/** One kept draft per way into Create (?output=story starts its own). */
-const createDrafts = createDraftStore<CreateDraft>("create");
-/** Edit mode's drafts, one per post item (or adding to a post): "create-edit:<postId>:<item|add>". */
-const editDrafts = createDraftStore<CreateDraft>("create-edit");
+const drafts = createDraftStore<CreateDraft>("create-post");
+const DRAFT_ID = "post";
 
-function freshDraft(output: Output): CreateDraft {
-  return {
-    source: "listing",
-    output,
-    template: DEFAULT_TEMPLATE.listing,
-    format: "ig_portrait",
-    style: "swiss",
-    palette: "house",
-    glass: "frost",
-    edits: {},
-    carouselEdits: {},
-    listingId: null,
-    award: null,
-    shot: null,
-    rendered: null,
-    captions: null,
-    storyCaps: null,
-    base: null,
-    carry: null,
-  };
+function freshDraft(story: boolean): CreateDraft {
+  return { listingId: null, items: [], shape: "portrait", story, captions: null, storyCaps: null, made: {} };
 }
 
-/** Edit mode's start: the recipe (or the post) as Create's choices, from the post's media as it is now. */
-function seededDraft(edit: EditMode): CreateDraft {
-  const s = edit.seed;
-  return {
-    ...freshDraft(s.output),
-    source: s.source,
-    template: s.template,
-    format: s.format,
-    style: s.style,
-    palette: s.palette,
-    glass: s.glass,
-    edits: s.edits,
-    carouselEdits: s.carouselEdits,
-    listingId: s.listingId as Id<"listings"> | null,
-    shot: s.shot,
-    base: edit.post.media.map((m) => m.url),
-    carry: s.carry,
-  };
-}
+let seq = 0;
+const newKey = () => `${Date.now().toString(36)}-${(seq += 1)}`;
 
-const FORMAT_LABEL: Partial<Record<FormatId, string>> = { ig_portrait: "Portrait 4:5", square: "Square", link: "Link 1.91:1", story: "Tall 9:16", reel_cover: "Reel cover" };
+const needsRender = (item: Item) => item.kind === "image" && (!!item.look.scene || !!item.look.badge);
+const sigOf = (item: ImageItem, shape: MockupFormat) => JSON.stringify([item.look.scene ? item.sourceUrl : item.url, item.look, item.look.scene ? shape : null]);
 
 /** One step: a glass section with its large number; `done` turns the number into a check. */
 function Step({ n, title, aside, done, children }: { n: string; title: string; aside?: React.ReactNode; done?: boolean; children: React.ReactNode }) {
@@ -184,217 +106,290 @@ function Step({ n, title, aside, done, children }: { n: string; title: string; a
   );
 }
 
-export function Create({ initialOutput, edit }: { initialOutput: Output; edit?: EditMode }) {
+export function Create({ startAsStory }: { startAsStory: boolean }) {
   const router = useRouter();
   const wide = useMedia("(min-width: 1000px)");
+  const lib = useMockupLibrary();
 
-  // Where the last visit left off (the page mounts after the admin gate, so this is read on the client only).
-  // Edit mode keeps its own draft per post item, apart from the normal one.
-  const draftStore = edit ? editDrafts : createDrafts;
-  const draftId = edit ? editDraftId(edit.target) : initialOutput;
-  const [kept] = useState(() => draftStore.get(draftId));
-  const [restored, setRestored] = useState(kept !== null);
-  const start = { ...(edit ? seededDraft(edit) : freshDraft(initialOutput)), ...kept };
-  const [source, setSource] = useState<Source>(start.source);
-  const [output, setOutput] = useState<Output>(start.output);
-  const [template, setTemplate] = useState<TemplateId>(start.template);
-  const [format, setFormat] = useState<FormatId>(start.format);
-  const [style, setStyle] = useState<Style>(start.style);
-  const [palette, setPalette] = useState<PaletteChoice>(start.palette);
-  const [glass, setGlass] = useState<GlassId>(start.glass);
-  const [edits, setEdits] = useState<Edits>(start.edits);
-  const [carouselEdits, setCarouselEdits] = useState<Fields>(start.carouselEdits);
+  // Where the last visit left off (the page mounts after the admin gate: client only).
+  const [kept] = useState(() => drafts.get(DRAFT_ID));
+  const [restored, setRestored] = useState(kept !== null && (kept.items.length > 0 || kept.listingId !== null));
+  // "New story" (Home) starts a story even over a kept draft, when that draft could be one.
+  const start = kept ? { ...kept, story: kept.story || (startAsStory && kept.items.length <= 1) } : freshDraft(startAsStory);
   const [listingId, setListingId] = useState<Id<"listings"> | null>(start.listingId);
-  const [award, setAward] = useState<AwardRow | null>(start.award);
-  const [shot, setShot] = useState<string | null>(start.shot);
-  const [rendered, setRendered] = useState<Rendered | null>(start.rendered);
-  const [rendering, setRendering] = useState<number | null>(null);
+  const [items, setItems] = useState<Item[]>(start.items);
+  const [shape, setShape] = useState<MockupFormat>(start.shape === "story" ? "portrait" : start.shape);
+  const [story, setStory] = useState(start.story);
   const [captions, setCaptions] = useState<Captions | null>(start.captions);
   const [storyCaps, setStoryCaps] = useState<Captions | null>(start.storyCaps);
-  const [base, setBase] = useState<string[] | null>(start.base);
-  const [carry, setCarry] = useState<Carry | null>(start.carry);
-  const [sheet, setSheet] = useState<"publish" | "schedule" | "update" | null>(null);
-  const [saving, setSaving] = useState<"now" | "schedule" | "draft" | "update" | null>(null);
+  const [made, setMade] = useState<Record<string, Made>>(start.made);
+  const [sel, setSel] = useState(0);
+  // The look picked while there is no picture yet: previewed with a placeholder, given to the first picture added.
+  const [template, setTemplate] = useState<Look>(PLAIN_LOOK);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"publish" | "schedule" | null>(null);
+  const [saving, setSaving] = useState<"now" | "schedule" | "draft" | null>(null);
 
-  // Kept on this device as it changes, until it becomes a post (finish clears it).
   const finished = useRef(false);
-  const snapshot = JSON.stringify({ source, output, template, format, style, palette, glass, edits, carouselEdits, listingId, award, shot, rendered, captions, storyCaps, base, carry } satisfies CreateDraft);
+  const snapshot = JSON.stringify({ listingId, items, shape, story, captions, storyCaps, made } satisfies CreateDraft);
   useEffect(() => {
-    if (!finished.current) draftStore.set(draftId, JSON.parse(snapshot) as CreateDraft);
-  }, [draftStore, draftId, snapshot]);
+    if (!finished.current) drafts.set(DRAFT_ID, JSON.parse(snapshot) as CreateDraft);
+  }, [snapshot]);
+
+  const site = useQuery(api.social.site, listingId ? { listingId } : "skip");
+  const socialAuth = useAction(api.media.socialUploadAuth);
+  const registerSocial = useMutation(api.media.registerSocial);
+  const videoUploadUrl = useAction(api.media.socialVideoUploadUrl);
+  const registerVideo = useMutation(api.media.registerSocialVideo);
+  const createPost = useMutation(api.social.create);
+  const publishPost = useMutation(api.social.publish);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+
+  // The list as it is now, for uploads that finish later (the list may have changed meanwhile).
+  const latest = useRef(items);
+  useEffect(() => {
+    latest.current = items;
+  }, [items]);
+
+  const max = story ? 1 : MEDIA_MAX;
+  const effShape: MockupFormat = story ? "story" : shape;
+  const current = items[Math.min(sel, items.length - 1)] ?? null;
+  const currentImage = current?.kind === "image" ? current : null;
+  const look = currentImage?.look ?? template;
+  const awards = site?.awards ?? [];
+  const siteName = site?.slug ?? "post";
+
+  // The background is the work itself.
+  useAmbient(items.filter((i) => i.kind === "image").map((i) => i.url));
 
   function startOver() {
-    if (edit) {
-      // From the post as it is now: a new seed and base, from the same media (EditStart remounts this page).
-      finished.current = true;
-      editDrafts.set(draftId, null);
-      edit.restart();
-      return;
-    }
-    const d = freshDraft(initialOutput);
-    setSource(d.source);
-    setOutput(d.output);
-    setTemplate(d.template);
-    setFormat(d.format);
-    setStyle(d.style);
-    setPalette(d.palette);
-    setGlass(d.glass);
-    setEdits(d.edits);
-    setCarouselEdits(d.carouselEdits);
+    const d = freshDraft(startAsStory);
     setListingId(d.listingId);
-    setAward(d.award);
-    setShot(d.shot);
-    setRendered(d.rendered);
-    setCaptions(d.captions);
-    setStoryCaps(d.storyCaps);
-    setBase(d.base);
-    setCarry(d.carry);
+    setItems(d.items);
+    setShape("portrait");
+    setStory(d.story);
+    setCaptions(null);
+    setStoryCaps(null);
+    setMade({});
+    setTemplate(PLAIN_LOOK);
+    setSel(0);
     setRestored(false);
   }
 
-  const detail = useQuery(api.listings.reviewDetail, listingId ? { id: listingId } : "skip");
-  const renderForPost = useAction(api.graphics.renderForPost);
-  const createPost = useMutation(api.social.create);
-  const publishPost = useMutation(api.social.publish);
-  const updatePost = useMutation(api.social.update);
-  const now = useNow();
-  const [updated, setUpdated] = useState(false);
-
-  // ── What the design is made of ────────────────────────────────────────
-  const listing = listingId && detail && detail.id === listingId ? detail : null;
-  const seedShot = edit && edit.seed.listingId === listingId ? edit.seed.shot : null;
-  const shots = useMemo(() => {
-    const own = listing ? [listing.coverUrl, ...listing.galleryUrls].filter((u): u is string => !!u) : [];
-    // Editing: the recipe's own screenshot stays on offer (it may not be one of the listing's now).
-    return seedShot && !own.includes(seedShot) ? [seedShot, ...own] : own;
-  }, [listing, seedShot]);
-  const shotUrl = shotFor(shot, shots);
-  const effectiveTemplate: TemplateId = output === "carousel" ? (source === "award" ? "award" : "new_listing") : template;
-  const effectiveFormat = edit ? editFormat(output, format, carry) : formatFor(output, format);
-
-  /** Facts the fields start from: the template's defaults, then the listing's and award's. */
-  const baseFields = useMemo(() => {
-    const out: Fields = {};
-    if (listing) {
-      Object.assign(out, {
-        title: listing.title,
-        studio: listing.creditName,
-        tagline: listing.tagline,
-        url: hostOf(listing.url),
-        site: listing.title,
-        ...(listing.juryNote ? { quote: listing.juryNote } : {}),
-        ...(listing.finalScore !== null ? { score: listing.finalScore.toFixed(1) } : {}),
-      });
+  // ── Pictures and videos ───────────────────────────────────────────────
+  function addItems(next: Item[]) {
+    if (!next.length) return;
+    const have = latest.current;
+    const room = Math.max(0, max - have.length);
+    const added = next.slice(0, room);
+    if (added.length < next.length) showAlert(story ? "A story is one picture or video." : `A post holds ${MEDIA_MAX} pictures and videos at most.`);
+    if (!added.length) return;
+    // The look previewed beforehand goes to the first picture.
+    if (have.length === 0 && (template.scene || template.badge)) {
+      const first = added.findIndex((i) => i.kind === "image");
+      if (first >= 0) added[first] = { ...(added[first] as ImageItem), look: template };
     }
-    if (award) Object.assign(out, { tier: award.tier in TIERS ? award.tier : "SOTD", date: formatDay(award.date), awardSlug: award.slug });
-    return out;
-  }, [listing, award]);
+    const all = [...have, ...added];
+    latest.current = all;
+    setSel(have.length);
+    setItems(all);
+  }
 
-  /** The template's fields as shown: typed over the facts, over the template's defaults. */
-  const fields = useMemo(() => shownFields(effectiveTemplate, edits[effectiveTemplate], baseFields), [effectiveTemplate, edits, baseFields]);
-  const carouselFields: Fields = shownCarouselFields(carouselEdits, listing?.juryNote);
+  async function uploadPhotos(list: FileList | null) {
+    const files = Array.from(list ?? []).slice(0, Math.max(0, max - latest.current.length));
+    if (!files.length) return;
+    const out: Item[] = [];
+    try {
+      for (const [i, file] of files.entries()) {
+        setBusy(files.length > 1 ? `Uploading picture ${i + 1} of ${files.length}…` : "Uploading the picture…");
+        const p = await uploadDeviceImage(file, siteName, socialAuth, (args) => registerSocial(args));
+        out.push({ key: newKey(), kind: "image", url: p.url, sourceUrl: p.url, width: p.width ?? null, height: p.height ?? null, role: "upload", look: PLAIN_LOOK });
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(null);
+      addItems(out);
+    }
+  }
 
-  // A stable object per design, so the palette strip and style cards redraw only when it changes.
-  const look: Look = useMemo(
-    () => ({ template: effectiveTemplate, format: effectiveFormat, palette, style, glass, fields, shot: shotUrl }),
-    [effectiveTemplate, effectiveFormat, palette, style, glass, fields, shotUrl],
-  );
+  async function uploadVideo(file: File | undefined) {
+    if (!file) return;
+    try {
+      setBusy("Reading the video…");
+      const v = await uploadPostVideo(file, siteName, videoUploadUrl, (args) => registerVideo(args), setBusy);
+      addItems([{ key: newKey(), kind: "video", url: v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "video" }]);
+      showAlert(v.converted ? "Video converted to MP4 and added." : "Video added.", "success");
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
 
-  const design: Design = { source, output, template: effectiveTemplate, format: effectiveFormat, style, palette, glass, fields, carouselFields, shot: shotUrl, listingId };
-  // Edit mode: what it really renders (a kept reel cover format, the carried texts), so any change marks a render stale.
-  const key = edit ? JSON.stringify(editRenderArgs(design, carry)) : renderKey(design);
-  const stale = !!rendered && rendered.key !== key;
-  const carouselBlocked = output === "carousel" && (edit ? !carouselCanRender(design, carry) : !listingId);
+  function move(from: number, to: number) {
+    if (to < 0 || to >= items.length) return;
+    const next = [...items];
+    [next[from], next[to]] = [next[to], next[from]];
+    setItems(next);
+    setSel(to);
+  }
+
+  function remove(i: number) {
+    setItems(items.filter((_, k) => k !== i));
+    setSel(Math.max(0, sel > i ? sel - 1 : Math.min(sel, items.length - 2)));
+  }
+
+  function setLook(next: Look) {
+    if (!currentImage) {
+      setTemplate(next);
+      return;
+    }
+    setItems(items.map((it) => (it.key === currentImage.key ? { ...currentImage, look: next } : it)));
+  }
+
+  /** A new shape: every scene is framed again for it (framing is per shape; colours and the screenshot's place stay). */
+  function reframe(next: MockupFormat) {
+    const frame = (l: Look): Look => {
+      const m = l.scene && lib.mockups.find((x) => x.recipe.id === l.scene!.scene);
+      return m && l.scene ? { ...l, scene: { scene: l.scene.scene, ...startView(m, next, l.scene) } } : l;
+    };
+    setItems(items.map((it) => (it.kind === "image" ? { ...it, look: frame(it.look) } : it)));
+    setTemplate(frame(template));
+  }
+
+  function pickShape(next: MockupFormat) {
+    if (next === shape) return;
+    setShape(next);
+    if (!story) reframe(next);
+  }
+
+  function pickStory(next: boolean) {
+    if (next === story) return;
+    if (next && items.length > 1) {
+      showAlert("A story is one picture or video: remove the others first.");
+      return;
+    }
+    setStory(next);
+    reframe(next ? "story" : shape);
+  }
+
+  function pickSite(id: Id<"listings"> | null) {
+    setListingId(id);
+    setCaptions(null);
+    setStoryCaps(null);
+    // Another site's badge does not carry over.
+    setItems(items.map((it) => (it.kind === "image" && it.look.badge ? { ...it, look: { ...it.look, badge: null } } : it)));
+    setTemplate({ ...template, badge: null });
+  }
+
+  // What is in the post already: every item's URL, and for a picture the screenshot behind it.
+  const inPost = new Set(items.flatMap((i) => (i.kind === "image" ? [i.url, i.sourceUrl] : [i.url])));
 
   // ── Captions ──────────────────────────────────────────────────────────
+  const badged = items.find((i): i is ImageItem => i.kind === "image" && !!i.look.badge);
+  const award = badged ? awards.find((a) => a.slug === badged.look.badge?.award) : undefined;
   const facts: DraftFacts = {
-    title: fields.title || listing?.title,
-    studio: fields.studio || listing?.creditName,
-    tagline: fields.tagline || listing?.tagline,
-    pageUrl: listing ? storefrontSiteUrl(listing.slug) : undefined,
-    tierName: award ? TIERS[award.tier as keyof typeof TIERS] : undefined,
-    date: award ? formatDay(award.date) : undefined,
-    headline: fields.headline,
-    body: fields.body,
-    cta: fields.cta,
+    title: site?.title,
+    studio: site?.studio,
+    tagline: site?.tagline,
+    pageUrl: site?.pageUrl,
+    tierName: award?.name,
+    date: award && /^\d{4}-\d{2}-\d{2}$/.test(award.date) ? formatDay(award.date) : undefined,
   };
-  const drafts = draftCaptions(source, facts);
-  const story = output === "story";
+  const captionDrafts: Captions = site ? draftCaptions(award ? "award" : "listing", facts) : {};
   const label = storyCaption(facts);
-  const feedCaptions = captions ?? drafts;
+  const feedCaptions = captions ?? captionDrafts;
   const storyCaptions = storyCaps ?? { instagram: label, facebook: label };
   const finalCaptions = story ? storyCaptions : feedCaptions;
   const networks = captionedNetworks(finalCaptions);
 
-  // ── Choices ───────────────────────────────────────────────────────────
-  function pickSource(next: Source) {
-    setSource(next);
-    setTemplate(DEFAULT_TEMPLATE[next]);
-    if (!outputAllowed(output, next)) setOutput("single");
-    if (!needsListing(next)) {
-      setListingId(null);
-      setAward(null);
-      setShot(null);
+  // ── What is missing ───────────────────────────────────────────────────
+  const first = items[0];
+  const storyProblem = !story || !first
+    ? null
+    : first.kind === "image" && !first.look.scene && !(first.width && first.height && isStoryShape(first.width, first.height))
+      ? "A story is 9:16. Put this picture in a scene (it is drawn 9:16), or use a 1080 × 1920 picture."
+      : first.kind === "video" && first.width && first.height && !isStoryShape(first.width, first.height)
+        ? `A story video is 9:16, and this one is ${first.width} × ${first.height}.`
+        : null;
+  const sceneOff = items.some((i) => i.kind === "image" && i.look.scene && made[i.key]?.sig !== sigOf(i, effShape)) && lib.folder !== "ready";
+  const problem =
+    items.length === 0
+      ? "Add a picture or a video first."
+      : storyProblem
+        ? storyProblem
+        : sceneOff
+          ? "Connect the mockup folder (step 03) to draw the scene pictures. Scenes work in Chrome or Edge on your computer."
+          : networks.length === 0
+            ? "Give at least one network a caption."
+            : !captionsFit(finalCaptions)
+              ? "A caption is over its network's limit."
+              : null;
+  const ready = problem === null && busy === null && saving === null;
+  const draftReady = items.length > 0 && !storyProblem && !sceneOff && busy === null && saving === null;
+
+  // ── Saving ────────────────────────────────────────────────────────────
+  /** Draws and uploads every scene or badged picture that isn't made yet; returns the post's media in order. */
+  async function makeMedia() {
+    const out: { kind: "image" | "video"; url: string; role: string }[] = [];
+    const nextMade = { ...made };
+    const todo = items.filter((i) => i.kind === "image" && needsRender(i) && made[i.key]?.sig !== sigOf(i, effShape)).length;
+    let n = 0;
+    for (const [i, item] of items.entries()) {
+      if (item.kind === "video") {
+        out.push({ kind: "video", url: item.url, role: item.role });
+        continue;
+      }
+      if (!needsRender(item)) {
+        out.push({ kind: "image", url: item.url, role: item.role });
+        continue;
+      }
+      const sig = sigOf(item, effShape);
+      const done = nextMade[item.key];
+      if (done?.sig === sig) {
+        out.push({ kind: "image", url: done.url, role: item.look.scene ? "mockup" : "graphic" });
+        continue;
+      }
+      n += 1;
+      setBusy(todo > 1 ? `Making picture ${n} of ${todo}…` : "Making the picture…");
+      let picked;
+      if (item.look.scene) {
+        const m = lib.mockups.find((x) => x.recipe.id === item.look.scene!.scene);
+        if (!m) throw new Error(`Picture ${i + 1}: its scene is not in the mockup folder.`);
+        const picture = await renderScenePicture(await m.load(), await loadShot(item.sourceUrl), item.look.scene, effShape, item.look.badge);
+        const settings = { ...item.look.scene, format: effShape, ...(item.look.badge ? { badge: item.look.badge } : {}) };
+        picked = await uploadMadePicture(picture, siteName, socialAuth, (args) => registerSocial(args), { source: item.sourceUrl, mockup: settings });
+      } else {
+        const picture = await renderBadgedPicture(await loadShot(item.url), item.look.badge!);
+        picked = await uploadMadePicture(picture, siteName, socialAuth, (args) => registerSocial(args));
+      }
+      nextMade[item.key] = { sig, url: picked.url };
+      setMade({ ...nextMade });
+      out.push({ kind: "image", url: picked.url, role: picked.role });
     }
-    if (next !== "award") setAward(null);
-    setCaptions(null);
+    return out;
   }
-
-  function pickListing(id: Id<"listings">) {
-    setListingId(id);
-    setShot(null);
-    // The new site's facts replace what was typed over the old one's.
-    setEdits((all) =>
-      Object.fromEntries(Object.entries(all).map(([t, f]) => [t, Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => !LISTING_KEYS.includes(k)))])) as Edits,
-    );
-    setCaptions(null);
-  }
-
-  function pickAward(a: AwardRow) {
-    setAward(a);
-    if (a.listing) pickListing(a.listing.id);
-    setEdits((all) => ({ ...all, award: Object.fromEntries(Object.entries(all.award ?? {}).filter(([k]) => !["tier", "date", "awardSlug"].includes(k))) }));
-  }
-
-  function setField(key: string, value: string) {
-    setEdits((all) => ({ ...all, [effectiveTemplate]: { ...all[effectiveTemplate], [key]: value } }));
-  }
-
-  // ── Server steps ──────────────────────────────────────────────────────
-  async function renderFinal() {
-    if (carouselBlocked) return;
-    const args = edit ? editRenderArgs(design, carry) : renderArgs(design);
-    const startedFor = key;
-    setRendering(Date.now());
-    try {
-      const out = await renderForPost({ ...args, listingId: (args.listingId as Id<"listings"> | undefined) ?? undefined });
-      setRendered({ key: startedFor, urls: out.urls, width: out.width, height: out.height });
-    } catch (err) {
-      showError(err);
-    } finally {
-      setRendering(null);
-    }
-  }
-
-  const ready = !!rendered && !stale && rendering === null && networks.length > 0 && captionsFit(finalCaptions);
 
   async function finish(mode: "now" | "schedule" | "draft", at?: number) {
-    if (!rendered) return;
     setSaving(mode);
     let id: Id<"socialPosts"> | null = null;
     try {
+      const media = await makeMedia();
+      setBusy("Saving the post…");
       const post = await createPost({
-        kind: kindFor(source),
+        kind: "custom",
         listingId: listingId ?? undefined,
-        facts: { madeIn: "studio", design: { template: effectiveTemplate, format: effectiveFormat, style, palette, output }, text: fields },
+        facts: { madeIn: "studio", shape: effShape },
         captions: captionsForSave(finalCaptions),
-        media: rendered.urls.map((url) => ({ kind: "image" as const, url, role: "graphic" })),
+        media,
         placement: story ? "story" : "feed",
       });
       id = post.id;
       // It is a post now: the queue holds it, so the kept draft goes.
       finished.current = true;
-      createDrafts.set(initialOutput, null);
+      drafts.set(DRAFT_ID, null);
       if (mode !== "draft") await publishPost({ id, at });
       showAlert(mode === "draft" ? "Saved to the queue." : mode === "now" ? "Publishing." : `Scheduled for ${formatTbilisi(at!)}.`, "success");
       router.push(`/queue?${mode === "schedule" ? "status=scheduled&" : mode === "draft" ? "" : "status=all&"}post=${id}`);
@@ -404,266 +399,277 @@ export function Create({ initialOutput, edit }: { initialOutput: Output; edit?: 
       if (id) router.push(`/queue?post=${id}`);
       throw err;
     } finally {
+      setBusy(null);
       setSaving(null);
     }
   }
 
   // ── Layout ────────────────────────────────────────────────────────────
-  // The background is the work itself: the chosen site's screenshots.
-  useAmbient(shotUrl ? [shotUrl, ...shots.filter((u) => u !== shotUrl)] : shots);
-
-  const stageNote = output === "carousel" ? "Cover, drawn here · every slide is laid out in Render final" : undefined;
-  const stage = <PreviewStage look={look} sticky={!wide} note={stageNote} />;
-  const strip = <PaletteStrip look={look} onPick={setPalette} />;
-  const { width: fw, height: fh } = FORMATS[effectiveFormat];
-  const fresh = !!rendered && !stale && rendering === null;
-
-  // ── Edit mode: what Update post sends ─────────────────────────────────
-  // The post is live (social.get): a publish run, a status change or new media elsewhere shows here at once.
-  const editActions = edit ? postActions(edit.post, now) : null;
-  const changedSince = !!edit && !!base && !updated && saving !== "update" && !sameUrls(base, edit.post.media.map((m) => m.url));
-  const editProblem =
-    !edit || !editActions || updated
-      ? null
-      : (editBlockReason(edit.post, editActions) ??
-        (changedSince ? "This post's images changed since you started. Start over to edit what it has now." : targetProblem(edit.post, edit.target)));
-  let nextMedia: ReturnType<typeof replaceItem> | null = null;
-  if (edit && fresh && rendered && !editProblem) {
-    const rendersAs = output === "carousel" ? "carousel" : "graphic";
-    try {
-      nextMedia =
-        edit.target.item === null
-          ? appendItems(edit.post.media, rendered.urls, rendersAs)
-          : replaceItem(edit.post.media, edit.post.mediaDetails, edit.target.item, rendered.urls, rendersAs);
-    } catch {
-      nextMedia = null;
-    }
-  }
-  const tooMany = !!nextMedia && nextMedia.length > 10;
-  const updateReady = !!nextMedia && !tooMany && saving === null;
-
-  async function saveEdit() {
-    if (!edit || !nextMedia) return;
-    setSaving("update");
-    try {
-      // Only the media change: captions, time and placement stay as they are. Never publishes.
-      await updatePost({ id: edit.post.id, media: nextMedia, baseMedia: base ?? undefined });
-      finished.current = true;
-      setUpdated(true);
-      editDrafts.set(draftId, null);
-      showAlert(editActions?.editResets ? "Post updated. It is waiting for your approval again." : "Post updated.", "success");
-      // Replace, not push: Back from the post sheet must not land in this edit again.
-      router.replace(queueUrlFor(edit.post.id));
-    } finally {
-      setSaving(null);
-    }
-  }
-
-  function onUpdate() {
-    if (editActions?.editResets) setSheet("update");
-    else saveEdit().catch(showError);
-  }
-
-  /** Back to the post, nothing saved (the edit draft goes too). */
-  function cancelEdit() {
-    if (!edit) return;
-    finished.current = true;
-    editDrafts.set(draftId, null);
-    router.replace(queueUrlFor(edit.post.id));
-  }
-  const outputHint = OUTPUTS.find((o) => o.id === output)?.hint;
-  const carouselNote = !outputAllowed("carousel", source) ? " · a carousel needs a listing" : "";
+  const sceneName = look.scene ? (lib.mockups.find((m) => m.recipe.id === look.scene!.scene)?.recipe.label ?? "Scene") : "As it is";
+  const preview =
+    current?.kind === "video" ? (
+      <div className="st-pe-preview">
+        <video className="st-pe-video" src={current.url} controls playsInline preload="metadata" />
+      </div>
+    ) : (
+      <PicturePreview
+        lib={lib}
+        look={look}
+        shape={effShape}
+        sourceUrl={currentImage?.sourceUrl ?? null}
+        plainUrl={currentImage?.url ?? null}
+        plainSize={currentImage?.width && currentImage.height ? { width: currentImage.width, height: currentImage.height } : null}
+      />
+    );
+  const previewNote = current?.kind === "video"
+    ? "The video goes out as it is."
+    : look.scene
+      ? `Drawn ${SHAPES[effShape].width} × ${SHAPES[effShape].height} (${SHAPES[effShape].ratio}) when you save. The screenshot it came from is kept, so the picture can be changed later.`
+      : currentImage
+        ? look.badge
+          ? "This picture goes out as it is, with the badge on it."
+          : "This picture goes out as it is. Pick a scene to put it in a mockup."
+        : look.scene
+          ? "Previewed with a placeholder: the first picture you add lands in this scene."
+          : "Every scene is listed in step 03. Pick one to preview it before adding a picture.";
 
   const steps = (
     <>
-      <Step n="01" title="Source" aside={SOURCES.find((s) => s.id === source)?.label} done={needsListing(source) ? !!listingId : true}>
-        <div className="st-options st-create-options" role="group" aria-label="Source">
-          {SOURCES.map((s) => (
-            <button key={s.id} type="button" className="st-option" aria-pressed={source === s.id} onClick={() => pickSource(s.id)}>
-              {s.label}
-              <small>{s.hint}</small>
-            </button>
-          ))}
-        </div>
-        {source === "listing" && <ListingPicker value={listingId} onPick={pickListing} />}
-        {source === "award" && <AwardPicker value={award?.slug ?? null} onPick={pickAward} />}
+      <Step n="01" title="Site" aside={site?.title ?? (listingId ? "…" : "None")} done={!!listingId}>
+        <SitePicker value={listingId} onPick={pickSite} />
       </Step>
 
-      <Step n="02" title="Style" aside={STYLE_INFO[style].label}>
-        <StylePicker look={look} onPick={setStyle} />
-        <p className="st-note">{STYLE_INFO[style].description}</p>
-        {style === "glass" && <Segmented kind="radio" size="sm" label="Glass" value={glass} onChange={setGlass} options={GLASS.map((g) => ({ value: g.id, label: g.label }))} />}
-      </Step>
-
-      <Step n="03" title="Output" aside={output === "single" ? FORMAT_LABEL[effectiveFormat] : OUTPUTS.find((o) => o.id === output)?.label}>
-        <Segmented
-          kind="radio"
-          block
-          label="Output"
-          value={output}
-          onChange={setOutput}
-          options={OUTPUTS.map((o) => ({ value: o.id, label: o.label, disabled: !outputAllowed(o.id, source) || (!!edit && !editOutputAllowed(o.id, edit.post.placement)) }))}
-        />
-        <p className="st-note">
-          {outputHint}
-          {carouselNote}
-        </p>
-        {output === "single" && (
+      <Step n="02" title="Pictures" aside={`${items.length} of ${max}`} done={items.length > 0}>
+        <div className="st-pe-row">
           <Segmented
             kind="radio"
             size="sm"
-            label="Format"
-            value={effectiveFormat}
-            onChange={setFormat}
-            options={[...FEED_FORMATS, ...(edit && carry?.kind === "graphic" && carry.format ? [carry.format] : [])].map((f) => ({ value: f, label: FORMAT_LABEL[f] ?? f }))}
+            label="Where it shows"
+            value={story ? "story" : "feed"}
+            onChange={(v) => pickStory(v === "story")}
+            options={[
+              { value: "feed", label: "Feed post" },
+              { value: "story", label: "Story" },
+            ]}
           />
+          {!story && (
+            <Segmented
+              kind="radio"
+              size="sm"
+              label="Shape of the scene pictures"
+              value={shape}
+              onChange={pickShape}
+              options={FEED_SHAPES.map((s) => ({ value: s, label: `${SHAPES[s].label} ${SHAPES[s].ratio}` }))}
+            />
+          )}
+        </div>
+        <p className="st-note">{story ? "A story is one 9:16 picture or video, for Instagram and Facebook." : `${SHAPES[shape].hint}. Scene pictures are drawn in this shape; pictures used as they are keep their own.`}</p>
+
+        {items.length > 0 && (
+          <ol className="st-pe-strip" aria-label="Pictures in posting order">
+            {items.map((it, i) => {
+              const done = it.kind === "image" && made[it.key]?.sig === sigOf(it, effShape) ? made[it.key].url : null;
+              return (
+                <li key={it.key} className="st-pe-item">
+                  <button type="button" className="st-pe-thumb" aria-pressed={i === sel} aria-label={`Picture ${i + 1}${it.kind === "video" ? " (video)" : ""}`} onClick={() => setSel(i)}>
+                    {it.kind === "video" ? (
+                      <>
+                        <video src={`${it.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
+                        <span className="st-pe-play" aria-hidden="true">
+                          <PlayGlyph size={16} />
+                        </span>
+                      </>
+                    ) : (
+                      <img src={ikUrl(done ?? it.url, 320)} alt="" decoding="async" draggable={false} />
+                    )}
+                    <span className="st-mchip st-pe-n">{i + 1}</span>
+                    {it.kind === "image" && it.look.scene && <span className="st-mchip st-pe-tag">Scene</span>}
+                    {it.kind === "image" && !it.look.scene && it.look.badge && <span className="st-mchip st-pe-tag">Badge</span>}
+                  </button>
+                  <span className="st-pe-acts">
+                    <button type="button" className="st-icon-btn is-plain" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${i + 1} earlier`}>
+                      <EarlierGlyph size={18} />
+                    </button>
+                    <button type="button" className="st-icon-btn is-plain" onClick={() => move(i, i + 1)} disabled={i === items.length - 1} aria-label={`Move ${i + 1} later`}>
+                      <LaterGlyph size={18} />
+                    </button>
+                    <button type="button" className="st-icon-btn is-plain" onClick={() => remove(i)} aria-label={`Remove ${i + 1}`}>
+                      <TrashIcon size={18} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         )}
-        {output !== "carousel" && (
-          <div className="st-scroll-x st-create-chips" role="group" aria-label="Template">
-            {templatesFor(source).map((t) => (
-              <button key={t} type="button" className="st-chip st-chip-sm" aria-pressed={template === t} onClick={() => setTemplate(t)}>
-                {TEMPLATES[t].label}
-              </button>
-            ))}
+
+        <div className="st-pe-add">
+          <input
+            ref={photoInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const list = e.currentTarget.files;
+              uploadPhotos(list).finally(() => {
+                if (photoInput.current) photoInput.current.value = "";
+              });
+            }}
+          />
+          <input
+            ref={videoInput}
+            type="file"
+            accept="video/mp4,video/quicktime,video/*"
+            hidden
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              uploadVideo(f).finally(() => {
+                if (videoInput.current) videoInput.current.value = "";
+              });
+            }}
+          />
+          <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => photoInput.current?.click()} disabled={busy !== null || items.length >= max}>
+            <PlusIcon size={17} /> Upload photos
+          </button>
+          <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => videoInput.current?.click()} disabled={busy !== null || items.length >= max}>
+            <ReelIcon size={17} /> Upload video
+          </button>
+          {busy && !saving && (
+            <span className="st-note" role="status">
+              {busy}
+            </span>
+          )}
+        </div>
+
+        {site && (site.images.length > 0 || site.video) && (
+          <div className="st-stack">
+            <p className="st-eyebrow">From {site.title} · tap to add</p>
+            <div className="st-create-shots">
+              {site.images.map((img) => {
+                const on = inPost.has(img.url) || (img.sourceUrl ? inPost.has(img.sourceUrl) : false);
+                return (
+                  <button
+                    key={img.url}
+                    type="button"
+                    className="st-create-shot"
+                    aria-pressed={on}
+                    disabled={on || items.length >= max}
+                    aria-label={img.role === "cover" ? "Add the cover" : "Add this screenshot"}
+                    onClick={() =>
+                      addItems([{ key: newKey(), kind: "image", url: img.url, sourceUrl: img.sourceUrl ?? img.url, width: img.width, height: img.height, role: "screenshot", look: PLAIN_LOOK }])
+                    }
+                  >
+                    <img src={ikUrl(img.url, 240)} alt="" loading="lazy" decoding="async" draggable={false} />
+                    {on && (
+                      <span className="st-create-check" aria-hidden="true">
+                        <CheckIcon size={12} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              {site.video && (
+                <button
+                  type="button"
+                  className="st-create-shot st-pe-shot-video"
+                  aria-pressed={inPost.has(site.video.url)}
+                  disabled={inPost.has(site.video.url) || items.length >= max}
+                  aria-label="Add the preview video"
+                  onClick={() => {
+                    const v = site.video!;
+                    addItems([{ key: newKey(), kind: "video", url: v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "preview" }]);
+                  }}
+                >
+                  <video src={`${site.video.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
+                  <span className="st-pe-play" aria-hidden="true">
+                    <PlayGlyph size={16} />
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         )}
-        {story && <p className="st-note">A story is one 9:16 image on Instagram and the Facebook Page.</p>}
       </Step>
 
-      <Step n="04" title={wide ? "Text" : "Design"} aside={wide ? undefined : "Live"}>
+      <Step n="03" title="Look" aside={current?.kind === "video" ? "Video" : `${currentImage ? `Picture ${Math.min(sel, items.length - 1) + 1} · ` : ""}${sceneName}`}>
         {!wide && (
-          <>
-            {stage}
-            {strip}
-          </>
+          <div className="st-pe-stage">
+            {preview}
+            <p className="st-note">{previewNote}</p>
+          </div>
         )}
-        {output === "carousel" ? (
-          <>
-            {carouselBlocked && <p className="st-callout">Pick a listing above: the carousel tells its story from its facts and screenshots.</p>}
-            {CAROUSEL_FIELDS.map((f) => (
-              <TextField key={f.key} field={f} value={carouselFields[f.key] ?? ""} onChange={(v) => setCarouselEdits((all) => ({ ...all, [f.key]: v }))} />
-            ))}
-          </>
+        {current?.kind === "video" ? (
+          <p className="st-note">Scenes and badges are for pictures. Pick a picture above to change its look.</p>
         ) : (
           <>
-            {(TEMPLATES[effectiveTemplate].images as readonly string[]).includes("screenshot") && <ShotPicker shots={shots} value={shotUrl} onPick={setShot} />}
-            {TEMPLATES[effectiveTemplate].fields.map((f) => (
-              <TextField key={`${effectiveTemplate}-${f.key}`} field={f} value={fields[f.key] ?? ""} onChange={(v) => setField(f.key, v)} />
-            ))}
+            <SceneFields lib={lib} look={look} shape={effShape} onLook={setLook} />
+            <div className="st-stack">
+              <h3 className="st-h3">Award badge</h3>
+              <BadgeControls awards={awards} badge={look.badge} onBadge={(badge) => setLook({ ...look, badge })} />
+            </div>
           </>
         )}
       </Step>
 
-      <Step n="05" title="Render final" aside={output === "carousel" ? "All slides" : `${fw}×${fh}`} done={fresh}>
-        <p className="st-note">The server draws the exact JPEG{output === "carousel" ? "s" : ""} that will be posted.</p>
-        <FinalStep rendered={rendered} stale={stale} rendering={rendering} onRender={renderFinal} slots={output === "carousel" ? 7 : 1} ratio={fw / fh} glass={style === "glass"} />
-        {carouselBlocked && <p className="st-note">A carousel needs a listing.</p>}
+      <Step
+        n="04"
+        title={story ? "Where" : "Captions"}
+        aside={networks.length ? networks.map((n) => NETWORK_LABEL[n]).join(" · ") : "No network yet"}
+        done={networks.length > 0 && captionsFit(finalCaptions)}
+      >
+        {story ? (
+          <StoryNetworks value={storyCaptions} onChange={setStoryCaps} label={label} />
+        ) : (
+          <>
+            <CaptionEditor value={feedCaptions} onChange={setCaptions} drafts={captionDrafts} />
+            {captions && site && (
+              <button type="button" className="st-btn st-btn-quiet st-btn-sm st-create-start" onClick={() => setCaptions(null)}>
+                Back to the drafts
+              </button>
+            )}
+          </>
+        )}
       </Step>
 
-      {edit ? (
-        <Step n="06" title="Update post" aside={targetLabel(edit.post, edit.target)} done={updated}>
-          <p className="st-create-summary" data-ready={updateReady || undefined} aria-live="polite">
-            {editProblem ? (
-              <span className="st-danger-text">{editProblem}</span>
-            ) : !rendered ? (
-              "Render the final image first."
-            ) : stale ? (
-              "Render again: the design changed."
-            ) : rendering !== null ? (
-              "Rendering…"
-            ) : tooMany ? (
-              <span className="st-danger-text">A post holds at most 10 images or videos.</span>
-            ) : nextMedia ? (
-              <>
-                {describeUpdate(edit.post.media, edit.post.mediaDetails, edit.target, rendered.urls.length)}
-                {editActions?.editResets && ` ${editResetText(edit.post.status)}`}
-              </>
-            ) : (
-              "Render the final image first."
-            )}
+      <Step n="05" title="Publish">
+        <p className="st-create-summary" data-ready={problem === null || undefined} aria-live="polite">
+          {problem ? (
+            <span className={items.length === 0 ? undefined : "st-danger-text"}>{problem}</span>
+          ) : (
+            <>
+              {story ? "A story" : items.length > 1 ? `A carousel of ${items.length}` : items[0]?.kind === "video" ? "One video" : "One picture"} to{" "}
+              <strong>{networks.map((n) => NETWORK_LABEL[n]).join(", ")}</strong>.
+            </>
+          )}
+        </p>
+        {saving && busy && (
+          <p className="st-note" role="status">
+            {busy}
           </p>
-          <div className="st-actions st-create-publish">
-            <button type="button" className="st-btn" disabled={!updateReady} data-busy={saving === "update"} onClick={onUpdate}>
-              Update post
-            </button>
-            <button type="button" className="st-btn st-btn-ghost" disabled={saving !== null} onClick={changedSince ? startOver : cancelEdit}>
-              {changedSince ? "Start over" : "Cancel"}
-            </button>
-          </div>
-          <p className="st-note">Saves the image to the post. Nothing is published.</p>
-        </Step>
-      ) : (
-        <>
-          <Step
-            n="06"
-            title={story ? "Where" : "Captions"}
-            aside={networks.length ? networks.map((n) => NETWORK_LABEL[n]).join(" · ") : "No network yet"}
-            done={networks.length > 0 && captionsFit(finalCaptions)}
-          >
-            {story ? (
-              <StoryNetworks value={storyCaptions} onChange={setStoryCaps} label={label} />
-            ) : (
-              <>
-                <CaptionEditor value={feedCaptions} onChange={setCaptions} drafts={drafts} />
-                {captions && (
-                  <button type="button" className="st-btn st-btn-quiet st-btn-sm st-create-start" onClick={() => setCaptions(null)}>
-                    Back to the drafts
-                  </button>
-                )}
-              </>
-            )}
-          </Step>
-
-          <Step n="07" title="Publish">
-            <p className="st-create-summary" data-ready={ready || undefined} aria-live="polite">
-              {!rendered ? (
-                "Render the final image first."
-              ) : stale ? (
-                "Render again: the design changed."
-              ) : networks.length === 0 ? (
-                "Give at least one network a caption."
-              ) : !captionsFit(finalCaptions) ? (
-                <span className="st-danger-text">A caption is over its network&apos;s limit.</span>
-              ) : (
-                <>
-                  {story ? "A story" : output === "carousel" ? `A carousel of ${rendered.urls.length}` : "One image"} to <strong>{networks.map((n) => NETWORK_LABEL[n]).join(", ")}</strong>.
-                </>
-              )}
-            </p>
-            <div className="st-actions st-create-publish">
-              <button type="button" className="st-btn" disabled={!ready || saving !== null} data-busy={saving === "now"} onClick={() => setSheet("publish")}>
-                Publish now
-              </button>
-              <button type="button" className="st-btn st-btn-ghost" disabled={!ready || saving !== null} data-busy={saving === "schedule"} onClick={() => setSheet("schedule")}>
-                Schedule
-              </button>
-              <button
-                type="button"
-                className="st-btn st-btn-quiet st-span"
-                disabled={!rendered || stale || rendering !== null || saving !== null}
-                data-busy={saving === "draft"}
-                onClick={() => finish("draft").catch(() => {})}
-              >
-                Save as draft
-              </button>
-            </div>
-          </Step>
-        </>
-      )}
+        )}
+        <div className="st-actions st-create-publish">
+          <button type="button" className="st-btn" disabled={!ready} data-busy={saving === "now"} onClick={() => setSheet("publish")}>
+            Publish now
+          </button>
+          <button type="button" className="st-btn st-btn-ghost" disabled={!ready} data-busy={saving === "schedule"} onClick={() => setSheet("schedule")}>
+            Schedule
+          </button>
+          <button type="button" className="st-btn st-btn-quiet st-span" disabled={!draftReady} data-busy={saving === "draft"} onClick={() => finish("draft").catch(() => {})}>
+            Save as draft
+          </button>
+        </div>
+      </Step>
     </>
   );
 
   return (
     <>
-      <style>{previewFontFaces}</style>
-      <PageHead section="Create" title={edit ? "Edit." : "Create."} />
-      {edit && (
-        <EditBanner title={postTitle(edit.post)} label={targetLabel(edit.post, edit.target)} note={edit.seed.note} onCancel={cancelEdit} busy={saving !== null} />
-      )}
+      <PageHead section="Create" title="Create." />
       {restored && (
         <div className="st-create-restored st-glass" role="status">
           <span>Picked up where you left off.</span>
-          <button type="button" className="st-btn st-btn-quiet st-btn-sm" onClick={startOver} disabled={saving !== null || rendering !== null}>
+          <button type="button" className="st-btn st-btn-quiet st-btn-sm" onClick={startOver} disabled={saving !== null || busy !== null}>
             Start over
           </button>
         </div>
@@ -672,8 +678,8 @@ export function Create({ initialOutput, edit }: { initialOutput: Output; edit?: 
         <div className="st-create">
           <div className="st-create-steps">{steps}</div>
           <aside className="st-create-side st-glass" aria-label="Preview">
-            {stage}
-            {strip}
+            {preview}
+            <p className="st-note">{previewNote}</p>
           </aside>
         </div>
       ) : (
@@ -691,16 +697,6 @@ export function Create({ initialOutput, edit }: { initialOutput: Output; edit?: 
         }
         onConfirm={() => finish("now")}
       />
-      {edit && (
-        <ConfirmSheet
-          open={sheet === "update"}
-          onClose={() => setSheet(null)}
-          title="Update this post?"
-          confirmLabel="Update post"
-          body={editResetText(edit.post.status)}
-          onConfirm={saveEdit}
-        />
-      )}
       <TimeSheet open={sheet === "schedule"} onClose={() => setSheet(null)} title="Schedule" confirmLabel="Schedule" onPick={(at) => finish("schedule", at)} />
     </>
   );

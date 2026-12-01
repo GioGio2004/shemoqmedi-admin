@@ -43,7 +43,7 @@ There are two ways to change a role.
 
 `AdminShell` draws the header nav from the `NAV` list. On narrow windows the nav scrolls sideways and a dots button lists every section. Under 900px wide there is a bottom tab bar instead: Overview, Review, Studio and More. Some links show a count bubble: waiting reviews, pending claims, agent drafts, and waiting social posts (on the Studio link).
 
-The Studio link opens studio.shemoqmedi.space in a new tab. The old admin pages `/social`, `/design` and `/voiceover` still exist in `app/`, but `proxy.ts` redirects them to the Studio's `/queue`, `/create` and `/reels`. See the Studio page.
+The Studio link opens studio.shemoqmedi.space in a new tab. `proxy.ts` redirects the old admin addresses `/social`, `/design` and `/voiceover` to the Studio's `/queue`, `/create` and `/reels`. Only `/social` still has a page in `app/`; the `/design` and `/voiceover` pages were removed on 2026-12-02. The Studio's `/reels` now redirects to `/create`. See the Studio page.
 
 ## Pages
 
@@ -153,7 +153,7 @@ An admin turns notifications on per device and per app. `push.subscribe` stores 
 
 Backend code sends pushes with `pushAdmins(ctx, message)`. It schedules `push.notifyAdmins`, so a slow push service never delays the caller. Only current admins' devices get pushes. The encrypted send runs in `convex/pushSend.ts` in the Node runtime. Subscriptions the push service no longer knows (404 or 410) are deleted. A push that nobody saw within 24 hours expires.
 
-Pushes sent today include: a new submission, a new claim, a listing draft ready on the agent desk, an award announced, a missing Site of the Day or round winner, social posts waiting, a post published or failed, a reel draft ready to render, and a failed Threads token refresh. Reminders and the test button push to one admin only.
+Pushes sent today include: a new submission, a new claim, a listing draft ready on the agent desk, an award announced, a missing Site of the Day or round winner, social posts waiting, a post published or failed, and a failed Threads token refresh. Reminders and the test button push to one admin only.
 
 Push needs these env vars:
 

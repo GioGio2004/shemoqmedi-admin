@@ -39,7 +39,6 @@ The MCP connector uses its own path to the same rule: `requireTokenAdmin` in `co
 | Studio (`studio.` host) | Clerk session in `proxy.ts`; the Studio layout checks the admin role before any page mounts; Convex functions call `requireAdmin` |
 | Team docs (`docs.` host) | Clerk session in `proxy.ts`, then every page checks the role on the server (`getDocsViewer` in `lib/docsAccess.ts`) before any text is rendered. Pages also send `X-Robots-Tag: noindex, nofollow` |
 | `/api/mcp` | Clerk OAuth token, then admin role in Convex on every tool call |
-| `/api/graphics` | The `x-render-key` header matching `GRAPHICS_RENDER_KEY`, or a signed-in admin session |
 | Convex HTTP routes | Svix signature (Clerk webhook); HMAC token (unsubscribe) |
 
 The UI checks are for a clean experience only. The real gate is always the server.
@@ -84,11 +83,11 @@ Remember that `get_listing` and `get_creator` put contact emails into the Claude
 These are not known breaches. They are places where a mistake would hurt, so review changes there carefully.
 
 - **New public functions.** Any public Convex function without an auth check is open to the internet. A few public actions check access indirectly, through the internal function they call. That works, but it is easy to break in a refactor. Prefer an explicit check at the top.
-- **The MCP connector asks, a human approves.** Emails, broadcasts and publishes from the connector wait in `pendingActions` until an admin approves them in the Studio or the admin (see MCP). Everything else the connector does (drafts, captions, graphics, listing copy drafts) still runs with admin power, and every call is in `mcpAudit`. The listing desk reads live third-party websites: treat text found there as untrusted, and read what you approve.
+- **The MCP connector asks, a human approves.** Emails, broadcasts and publishes from the connector wait in `pendingActions` until an admin approves them in the Studio or the admin (see MCP). Everything else the connector does (drafts, captions, a post's media list, listing copy drafts) still runs with admin power, and every call is in `mcpAudit`. The connector cannot delete a post. The listing desk reads live third-party websites: treat text found there as untrusted, and read what you approve.
 - **Token audience.** In production `MCP_OAUTH_AUDIENCE` must be set, or `/api/mcp` refuses every request. Clerk applies it to JWT access tokens only, so keep dynamic client registration off and, if possible, list the connector's OAuth client in `MCP_OAUTH_CLIENT_IDS`.
 - **Shared secret fallback.** While `EMAIL_UNSUBSCRIBE_SECRET` is unset, unsubscribe links are signed with `MCP_SERVICE_SECRET`. Set the dedicated secret so the two can be rotated apart.
 - **Uploads by any signed-in user.** Image and video upload signatures are given to every signed-in user, because submitters need them. Uploads are re-checked and size-limited, but watch ImageKit and R2 usage for abuse.
-- **Same secret in two places.** `MCP_SERVICE_SECRET` and `GRAPHICS_RENDER_KEY` must match on Vercel and Convex. Keep them out of anything the browser can see.
+- **Same secret in two places.** `MCP_SERVICE_SECRET` must match on Vercel and Convex. Keep it out of anything the browser can see.
 - **Hand-written storefront types.** `convex-helpers-api.ts` in the storefront can drift from the backend. A drift shows up as runtime errors, not type errors.
 - **Admin role is all or nothing.** There is no read-only team role yet. Every admin can publish, email and change roles of other admins. Keep the list short and remove access when someone leaves.
 
@@ -108,5 +107,4 @@ These are not known breaches. They are places where a mistake would hurt, so rev
 | `proxy.ts` | Session gate and host routing for admin, Studio and docs |
 | `lib/docsAccess.ts` | Server-side role check for every docs page |
 | `lib/mcp/oauth.ts` | OAuth token check and service credential |
-| `lib/graphics/server.ts` | Access check for `/api/graphics` |
 | `components/admin/useAdmin.ts`, `components/admin/AdminShell.tsx` | Admin UI gate |

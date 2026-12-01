@@ -1,5 +1,5 @@
-// First-draft captions for a post made in the Studio, written from the same
-// facts the graphic shows. Plain and short, in the house voice (no hype, no
+// First-draft captions for a post made in the Studio, written from the site's
+// facts (and the award its badge shows). Plain and short, in the house voice (no hype, no
 // emoji); every one fits its network. They are only a start: the Create
 // page shows them in editable boxes.
 

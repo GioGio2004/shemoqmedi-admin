@@ -47,7 +47,6 @@ Secrets live only in Vercel and Convex env settings (and the owner's password ma
 | `MCP_SERVICE_SECRET` | Signs the MCP service credential; same value as on Convex |
 | `MCP_OAUTH_AUDIENCE` | Required in production: `https://admin.shemoqmedi.space/api/mcp`. Unset, the MCP connector refuses every request |
 | `MCP_OAUTH_CLIENT_IDS` | Optional: comma-separated Clerk OAuth client ids allowed to use the connector |
-| `GRAPHICS_RENDER_KEY` | Lets Convex call `/api/graphics`; same value as on Convex |
 | `NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT`, `R2_PUBLIC_URL` | Media URLs |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push |
 | `NEXT_PUBLIC_STOREFRONT_URL` | Optional: links to the public site |
@@ -70,13 +69,13 @@ Set with `npx convex env set NAME value` (add `--prod` for production) or in the
 | Auth | `CLERK_FRONTEND_API_URL` (issuer in `convex/auth.config.ts`), `CLERK_WEBHOOK_SECRET`, `MCP_SERVICE_SECRET` |
 | Email | `RESEND_API_KEY`, `RESEND_FROM`, `EMAIL_UNSUBSCRIBE_SECRET` |
 | Media | `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_URL_ENDPOINT`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` |
-| Graphics | `ADMIN_ORIGIN`, `GRAPHICS_RENDER_KEY` |
 | Social | `META_PAGE_ACCESS_TOKEN`, `THREADS_ACCESS_TOKEN`, `LINKEDIN_ACCESS_TOKEN` |
-| Voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICES`, `ELEVENLABS_MODEL` |
 | Push | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
 | Other | `SITE_URL`, `INDEXNOW_KEY`, `MICROLINK_API_KEY` |
 
 A Convex env change takes effect on the next function run. A Vercel env change needs a new deployment (redeploy from the Vercel dashboard).
+
+The graphics and voice variables (`GRAPHICS_RENDER_KEY`, `ADMIN_ORIGIN`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICES`, `ELEVENLABS_MODEL`) are no longer read by any code. They went with the old post styles and the reel tools on 2026-12-02.
 
 `scripts/prod-env.mjs` sets the production Convex env in one go from your local `.env.local`, so nothing is pasted by hand.
 
@@ -119,9 +118,8 @@ What the suites cover:
 | SEO (slug history, jury note) | `seo` |
 | Listing desk | `editorial` |
 | Social desk, MCP credentials, publishing, Studio API | `socialDesk`, `publishing`, `studioApi`, `studioPushHooks`, `studioHelpers`, `studioRouting`, `studioUxFixes` |
-| Post editing and media | `postEditing`, `postEditCreate`, `postSheetMedia` |
-| Graphics | `graphics`, `graphicsApi`, `graphicsStyles` |
-| Reels and voice | `reels`, `reelEditor`, `reelEngine`, `reelIntegration`, `reelLoudness`, `reelPost`, `reelRecipe`, `voiceover` |
+| Post editing and media | `postEditing`, `postSheetMedia` |
+| Making and deleting posts in the Studio, post pictures and post videos | `studioPosts` |
 | Push | `push` |
 
 ## The Windows dev-watcher gotcha
