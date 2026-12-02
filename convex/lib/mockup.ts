@@ -15,11 +15,12 @@ export const vMockupBadge = v.object({
 });
 
 /**
- * How a mockup was made in the Cover tool (the admin's listing covers,
- * components/admin/MockupStudio.tsx, and the Studio's post pictures,
- * components/studio/create): which licensed scene, and how the screenshot was
- * framed in it. Stored on the mockup's `media` row (with `mockupOf`, the
- * original screenshot) so the image can be opened and changed again, or put back.
+ * How a mockup was made in the Cover tool (the admin's listing covers and
+ * preview videos, components/admin/MockupStudio.tsx, and the Studio's post
+ * pictures and videos, components/studio/create): which licensed scene, and
+ * how the screenshot or video was framed in it. Stored on the mockup's
+ * `media` row (with `mockupOf`, the original) so it can be opened and changed
+ * again, or put back.
  */
 export const vMockup = v.object({
   /** Scene id in the local mockup library, e.g. "laptop-float". */
@@ -40,7 +41,7 @@ export const vMockup = v.object({
   bg: v.optional(v.string()),
   /** Colour of the scene's coloured object (device, poster stand), "#rrggbb". Absent: its own colour. */
   tint: v.optional(v.string()),
-  /** Post pictures: the shape it was rendered in. Absent: a 16:9 listing cover. */
+  /** Post pictures and videos: the shape it was rendered in. Absent: a 16:9 listing cover or preview video. */
   format: v.optional(vMockupFormat),
   /** Post pictures: the award badge on it. */
   badge: v.optional(vMockupBadge),

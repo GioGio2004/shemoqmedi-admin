@@ -1,6 +1,6 @@
 import { hasJuryEvaluations } from "./jury";
 import { ConvexError, v } from "convex/values";
-import { deleteMedia, mediaRow, mediaUrl, mockupInfo, vMediaId } from "./lib/media";
+import { deleteMedia, mediaRow, mediaUrl, mockupInfo, vMediaId, type MediaId } from "./lib/media";
 import { vMockup } from "./lib/mockup";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -547,6 +547,9 @@ const reviewListing = v.object({
   /** Extra screenshots with their ids, in order (for the admin media panel). */
   gallery: v.array(v.object({ id: vMediaId, url: v.union(v.string(), v.null()), mockup: mockupInfoShape })),
   videoUrl: v.union(v.string(), v.null()),
+  /** The preview video's id, and its original + settings when it is a video in a scene (Cover tool). */
+  videoId: v.union(vMediaId, v.null()),
+  videoMockup: mockupInfoShape,
   /** Who sent the submission in (older submissions: their owner). */
   submitter: v.union(v.object({ name: v.string(), email: v.string() }), v.null()),
   /** The verified owner, if any. */
@@ -630,6 +633,8 @@ async function toReview(ctx: Parameters<typeof mediaUrls>[0], listing: Doc<"list
         mockup: await mockupInfo(ctx, id),
       })),
     ),
+    videoId: listing.videoId ?? null,
+    videoMockup: listing.videoId ? await mockupInfo(ctx, listing.videoId) : null,
     submitter: submitter ? { name: submitter.name, email: submitter.email } : null,
     owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null,
     canGrantOwnership: listing.submittedBy !== undefined && listing.ownerId === undefined,
@@ -994,11 +999,28 @@ export const setGalleryOrder = mutation({
   },
 });
 
+/** Where a file sits on a listing: the cover, an extra screenshot or the preview video; null when it isn't on it. */
+function slotOf(listing: Doc<"listings">, target: MediaId): "cover" | "gallery" | "video" | null {
+  if (listing.coverId === target) return "cover";
+  if ((listing.galleryIds ?? []).includes(target)) return "gallery";
+  if (listing.videoId === target) return "video";
+  return null;
+}
+
+/** The listing with `next` in `target`'s place (cover, extra screenshot or preview video). */
+function swapInSlot(listing: Doc<"listings">, slot: "cover" | "gallery" | "video", target: MediaId, next: MediaId) {
+  const now = Date.now();
+  if (slot === "cover") return { coverId: next, updatedAt: now };
+  if (slot === "video") return { videoId: next, updatedAt: now };
+  return { galleryIds: (listing.galleryIds ?? []).map((g) => (g === target ? next : g)), updatedAt: now };
+}
+
 /**
  * Admin Cover tool: put a mockup (made in the browser from one of this
- * listing's screenshots, then uploaded) in that screenshot's place. The
- * original is kept on the mockup so it can be edited again or put back;
- * re-editing a mockup replaces the old mockup, never the original.
+ * listing's screenshots, or from its preview video, then uploaded) in that
+ * file's place. The original is kept on the mockup so it can be edited again
+ * or put back; re-editing a mockup replaces the old mockup, never the
+ * original.
  */
 export const applyMockup = mutation({
   args: { id: v.id("listings"), target: vMediaId, composite: v.id("media"), mockup: vMockup },
@@ -1007,27 +1029,22 @@ export const applyMockup = mutation({
     const admin = await requireAdmin(ctx);
     const listing = await ctx.db.get(id);
     if (!listing) fail("Listing not found.");
-    const gallery = listing.galleryIds ?? [];
-    const isCover = listing.coverId === target;
-    if (!isCover && !gallery.includes(target)) fail("That screenshot is not on this listing.");
-    if (composite === target) fail("The mockup is the same file as the screenshot.");
-    await assertMedia(ctx, composite, "Mockup", "image", admin);
+    const slot = slotOf(listing, target);
+    if (!slot) fail("That file is not on this listing.");
+    if (composite === target) fail("The mockup is the same file as the original.");
+    const kind = slot === "video" ? "video" : "image";
+    await assertMedia(ctx, composite, "Mockup", kind, admin);
     const previous = await mediaRow(ctx, target);
     const original = previous?.mockupOf ?? target;
     await ctx.db.patch(composite, { mockupOf: original, mockup });
-    await ctx.db.patch(
-      id,
-      isCover
-        ? { coverId: composite, updatedAt: Date.now() }
-        : { galleryIds: gallery.map((g) => (g === target ? composite : g)), updatedAt: Date.now() },
-    );
+    await ctx.db.patch(id, swapInSlot(listing, slot, target, composite));
     // An older mockup goes; the original stays because the new mockup points at it.
     if (target !== original) await deleteMedia(ctx, target, admin);
     return null;
   },
 });
 
-/** Admin Cover tool: put the original screenshot back and delete the mockup. */
+/** Admin Cover tool: put the original screenshot (or video) back and delete the mockup. */
 export const revertMockup = mutation({
   args: { id: v.id("listings"), target: vMediaId },
   returns: v.null(),
@@ -1035,18 +1052,12 @@ export const revertMockup = mutation({
     const admin = await requireAdmin(ctx);
     const listing = await ctx.db.get(id);
     if (!listing) fail("Listing not found.");
-    const gallery = listing.galleryIds ?? [];
-    const isCover = listing.coverId === target;
-    if (!isCover && !gallery.includes(target)) fail("That image is not on this listing.");
+    const slot = slotOf(listing, target);
+    if (!slot) fail("That file is not on this listing.");
     const row = await mediaRow(ctx, target);
-    if (!row?.mockupOf) fail("That image is not a mockup.");
+    if (!row?.mockupOf) fail("That file is not a mockup.");
     const original = row.mockupOf;
-    await ctx.db.patch(
-      id,
-      isCover
-        ? { coverId: original, updatedAt: Date.now() }
-        : { galleryIds: gallery.map((g) => (g === target ? original : g)), updatedAt: Date.now() },
-    );
+    await ctx.db.patch(id, swapInSlot(listing, slot, target, original));
     await deleteMedia(ctx, target, admin);
     return null;
   },
@@ -1054,18 +1065,21 @@ export const revertMockup = mutation({
 
 /**
  * Admin Cover tool, new listings: a mockup made in the create form is
- * uploaded together with its original screenshot; this records which
- * original (and how it was made) on the mockup, so it can be edited or put
- * back later. createListing then takes the mockup as the cover or screenshot.
+ * uploaded together with its original screenshot (or preview video); this
+ * records which original (and how it was made) on the mockup, so it can be
+ * edited or put back later. createListing then takes the mockup as the
+ * cover, screenshot or preview video.
  */
 export const linkMockup = mutation({
   args: { composite: v.id("media"), original: v.id("media"), mockup: vMockup },
   returns: v.null(),
   handler: async (ctx, { composite, original, mockup }) => {
     const admin = await requireAdmin(ctx);
-    if (composite === original) fail("The mockup is the same file as the screenshot.");
-    await assertMedia(ctx, composite, "Mockup", "image", admin);
-    await assertMedia(ctx, original, "Original screenshot", "image", admin);
+    if (composite === original) fail("The mockup is the same file as the original.");
+    const originalRow = await ctx.db.get(original);
+    const kind = originalRow?.kind === "video" ? "video" : "image";
+    await assertMedia(ctx, composite, "Mockup", kind, admin);
+    await assertMedia(ctx, original, kind === "video" ? "Original video" : "Original screenshot", kind, admin);
     await ctx.db.patch(composite, { mockupOf: original, mockup });
     return null;
   },

@@ -161,6 +161,8 @@ The badge is the storefront's own art for that award (`/badge/<award slug>/png`)
 
 `media.socialVideoUploadUrl` signs the upload. `media.registerSocialVideo` records the file and returns its public URL. There is no video editor in the Studio.
 
+**A video in a scene.** A video gets the same look as a picture in step 03: a scene (it plays on the device's screen in the preview), the shape, and the award badge. When the post is saved, the browser draws every frame into the scene (`renderSceneVideo` in `lib/mockup/video.ts`), with the badge, and encodes an H.264 MP4 with the video's sound: 1080 × 1350 (portrait), 1080 × 1080 (square), 1920 × 1080 (wide) or 1080 × 1920 (story), up to 3 minutes and 100 MB. It goes to R2 and is registered with its `source` (the video it came from) and `mockup`, so it can be changed again. In the post sheet, a video has "Put in a scene" / "Edit mockup" like a picture. A long video takes a while to make: keep the tab open.
+
 ### Saving
 
 Uploads go up when they are added, so everything on the page is a URL. The work is kept on the device (`lib/studio/persist.ts`, key `create-post`) until it becomes a post, so a reload or iOS closing the app loses nothing. Kept work expires after 3 days. "Start over" clears it.

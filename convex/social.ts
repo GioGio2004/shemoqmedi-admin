@@ -1171,7 +1171,17 @@ export const site = query({
       url: v.string(),
       pageUrl: v.string(),
       images: v.array(siteImage),
-      video: v.union(v.null(), v.object({ url: v.string(), width: v.union(v.number(), v.null()), height: v.union(v.number(), v.null()), durationSec: v.union(v.number(), v.null()) })),
+      video: v.union(
+        v.null(),
+        v.object({
+          url: v.string(),
+          width: v.union(v.number(), v.null()),
+          height: v.union(v.number(), v.null()),
+          durationSec: v.union(v.number(), v.null()),
+          // A preview video in a scene (admin Cover tool): the video it was made from, to put in another scene.
+          sourceUrl: v.union(v.string(), v.null()),
+        }),
+      ),
       awards: v.array(v.object({ slug: v.string(), tier: v.string(), name: v.string(), date: v.string() })),
     }),
   ),
@@ -1218,7 +1228,13 @@ export const site = query({
       pageUrl: `${siteUrl()}${sitePath(listing.slug)}`,
       images,
       video: videoUrl
-        ? { url: videoUrl, width: videoRow?.width ?? null, height: videoRow?.height ?? null, durationSec: videoRow?.durationSec ?? null }
+        ? {
+            url: videoUrl,
+            width: videoRow?.width ?? null,
+            height: videoRow?.height ?? null,
+            durationSec: videoRow?.durationSec ?? null,
+            sourceUrl: listing.videoId ? ((await mockupInfo(ctx, listing.videoId))?.sourceUrl ?? null) : null,
+          }
         : null,
       awards: awards
         .sort((a, b) => rank(a.tier) - rank(b.tier))

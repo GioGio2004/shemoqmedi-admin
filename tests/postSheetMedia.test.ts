@@ -207,12 +207,14 @@ describe("labels", () => {
     expect(paddedOnInstagram({ url: `${IK}/a.jpg`, kind: "image", width: null, height: null })).toBe(false);
   });
 
-  it("offers Edit mockup with a saved scene, Put in a scene without, nothing for a video", () => {
+  it("offers Edit mockup with a saved scene, Put in a scene without, for pictures and videos alike", () => {
     const m = img("x");
     expect(mockupLabel(m, detail(m, { mockup }))).toBe("Edit mockup");
     expect(mockupLabel(m, detail(m))).toBe("Put in a scene");
     expect(mockupLabel(m, undefined)).toBe("Put in a scene");
-    expect(mockupLabel({ kind: "video", url: "https://r2.example/v.mp4" }, undefined)).toBeNull();
+    const v = { kind: "video" as const, url: "https://r2.example/v.mp4" };
+    expect(mockupLabel(v, undefined)).toBe("Put in a scene");
+    expect(mockupLabel(v, detail(v, { mockup }))).toBe("Edit mockup");
   });
 });
 

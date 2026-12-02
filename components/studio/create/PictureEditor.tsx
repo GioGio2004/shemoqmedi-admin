@@ -1,15 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MockupPreview, SceneControls, defaultsFor, useLayers, useShot, type MockupLibrary, type MockupSettings } from "@/components/admin/mockup/parts";
+import { MockupPreview, SceneControls, defaultsFor, useLayers, useShot, useVideoShot, type MockupLibrary, type MockupSettings } from "@/components/admin/mockup/parts";
 import type { MockupView } from "@/lib/mockup/compose";
 import { placeholderShot, type LoadedMockup } from "@/lib/mockup/library";
 import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, SHAPES, badgeBox, badgeUrl, defaultBadge, frameScene, type MockupBadge, type MockupFormat } from "@/lib/studio/postImage";
 import { Segmented } from "../ui";
 
-// One post picture in the making: a screenshot in a licensed photo-mockup
-// scene (the same Cover tool as the admin's listing covers: scene, background
-// and device colour, framing) or the image as it is, and the site's award
+// One post picture or video in the making: a screenshot (or a video, playing
+// on the screen) in a licensed photo-mockup scene (the same Cover tool as the
+// admin's listing covers: scene, background and device colour, framing) or
+// the file as it is, and the site's award
 // badge on top. Used by Create (each picture of a new post) and by the post
 // sheet ("Put in a scene" / "Edit mockup" on a picture of a post).
 //
@@ -83,18 +84,24 @@ export function PicturePreview({
   sourceUrl,
   plainUrl,
   plainSize,
+  video = false,
 }: {
   lib: MockupLibrary;
   look: Look;
   shape: MockupFormat;
-  /** The screenshot that goes into a scene (null: the scene is previewed with a placeholder). */
+  /** The screenshot or video that goes into a scene (null: the scene is previewed with a placeholder). */
   sourceUrl: string | null;
-  /** The image as it is (shown when no scene is picked). */
+  /** The picture or video as it is (shown when no scene is picked). */
   plainUrl: string | null;
   plainSize: { width: number; height: number } | null;
+  /** The source is a video: it plays on the scene's screen. */
+  video?: boolean;
 }) {
   const scene = lib.mockups.find((m) => m.recipe.id === look.scene?.scene) ?? null;
-  const { shot: realShot, error: shotError } = useShot(look.scene ? sourceUrl : null);
+  const still = useShot(look.scene && !video ? sourceUrl : null);
+  const moving = useVideoShot(look.scene && video ? sourceUrl : null);
+  const realShot = video ? moving.video : still.shot;
+  const shotError = video ? moving.error : still.error;
   const placeholder = useMemo(() => (look.scene && !sourceUrl && scene ? placeholderShot(scene.recipe) : null), [look.scene, sourceUrl, scene]);
   const { layers, error: sceneError } = useLayers(scene);
   const size = look.scene ? SHAPES[shape] : (plainSize ?? { width: 1600, height: 900 });
@@ -104,7 +111,9 @@ export function PicturePreview({
       : !scene
         ? "This scene is not in the mockup folder."
         : !(realShot ?? placeholder)
-          ? "Loading the screenshot…"
+          ? video
+            ? "Loading the video…"
+            : "Loading the screenshot…"
           : "Loading the scene…"
     : "Add a picture, or pick a scene to preview it.";
   return (
@@ -114,6 +123,7 @@ export function PicturePreview({
         shot={realShot ?? placeholder}
         view={look.scene}
         originalUrl={!look.scene ? plainUrl : null}
+        originalIsVideo={video}
         message={message}
         size={{ width: size.width, height: size.height }}
       >

@@ -328,12 +328,12 @@ describe("story placement", () => {
 
     // Instagram: one STORIES container with the JPEG, no caption, then media_publish.
     const ig = find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media");
-    expect(ig.map((c) => c.form)).toEqual([{ media_type: "STORIES", image_url: `${STORY_IMG}?tr=f-jpg` }]);
+    expect(ig.map((c) => c.form)).toEqual([{ media_type: "STORIES", image_url: `${STORY_IMG}?tr=f-jpg%2Cq-95` }]);
     expect(find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media_publish")[0].form.creation_id).toMatch(/^C\d+$/);
 
     // Facebook: an unpublished photo, then photo_stories with its id; no feed post.
     const [photo] = find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos");
-    expect(photo.form).toEqual({ url: `${STORY_IMG}?tr=f-jpg`, published: "false" });
+    expect(photo.form).toEqual({ url: `${STORY_IMG}?tr=f-jpg%2Cq-95`, published: "false" });
     expect(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photo_stories")[0].form).toEqual({ photo_id: "PH1" });
     expect(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/feed")).toHaveLength(0);
     // Nothing was sent to Threads beyond the account lookup.

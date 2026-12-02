@@ -10,6 +10,7 @@
 //    opened and changed again.
 
 import { UploadError, postSignedUpload, type UploadAuth } from "@/lib/imagekitUpload";
+import type { SceneVideo } from "@/lib/mockup/video";
 import { UPLOAD_MAX_BYTES, fitSide, pickedFileProblem, uploadAsIs, type MockupOf, type Picked } from "./mediaEdit";
 
 export type FinalAuth = UploadAuth;
@@ -99,4 +100,50 @@ export async function uploadMadePicture(
     ...(recipe ? { source: recipe.source, mockup: recipe.mockup } : {}),
   });
   return { kind: "image", url: out.url, role: recipe ? "mockup" : "graphic", width: w, height: h, mockup: recipe ? { sourceUrl: recipe.source, settings: recipe.mockup } : null };
+}
+
+export type PostVideoUploadUrl = (args: { name: string; size: number }) => Promise<{ uploadUrl: string; key: string }>;
+export type RegisterMadeVideo = (args: {
+  key: string;
+  size: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  source?: string;
+  mockup?: MockupOf["settings"];
+}) => Promise<{ url: string }>;
+
+/**
+ * Uploads a video the Studio made (put in a scene, or given a badge) to R2
+ * as it is, and records it (media.registerSocialVideo); returns it as a
+ * picked item. `recipe`: the video it was made from and the scene settings,
+ * kept so it can be edited again.
+ */
+export async function uploadMadeVideo(
+  video: SceneVideo,
+  name: string,
+  getUrl: PostVideoUploadUrl,
+  register: RegisterMadeVideo,
+  recipe?: { source: string; mockup: MockupOf["settings"] } | null,
+): Promise<Picked> {
+  const { uploadUrl, key } = await getUrl({ name, size: video.blob.size });
+  const res = await fetch(uploadUrl, { method: "PUT", body: video.blob, headers: { "Content-Type": "video/mp4" } });
+  if (!res.ok) throw new UploadError(`The video upload failed (HTTP ${res.status}). Try again.`);
+  const { url } = await register({
+    key,
+    size: video.blob.size,
+    width: video.width,
+    height: video.height,
+    durationSec: video.durationSec,
+    ...(recipe ? { source: recipe.source, mockup: recipe.mockup } : {}),
+  });
+  return {
+    kind: "video",
+    url,
+    role: recipe ? "mockup" : "video",
+    width: video.width,
+    height: video.height,
+    durationSec: video.durationSec,
+    mockup: recipe ? { sourceUrl: recipe.source, settings: recipe.mockup } : null,
+  };
 }

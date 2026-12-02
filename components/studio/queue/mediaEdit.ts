@@ -208,9 +208,9 @@ export function editResetText(status: string) {
   return status === "scheduled" ? "This post goes back to Waiting and its schedule is cancelled. You approve it again after." : "This post goes back to Waiting. You approve it again after.";
 }
 
-/** What the Cover tool's button says for this item ("Edit mockup" when its scene is saved); null for a video. */
+/** What the Cover tool's button says for this picture or video ("Edit mockup" when its scene is saved). */
 export function mockupLabel(m: MediaItem, d: MediaDetail | undefined) {
-  if (m.kind === "video") return null;
+  void m;
   return d?.mockup ? "Edit mockup" : "Put in a scene";
 }
 

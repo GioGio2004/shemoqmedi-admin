@@ -15,7 +15,8 @@
 // id that the listing mutations accept.
 
 export const MAX_IMAGE_WIDTH = 2560;
-const WEBP_QUALITY = 0.86;
+/** WebP qualities tried in turn: the first that keeps the file under the server's limit wins (small text stays crisp at 0.92). */
+const WEBP_QUALITIES = [0.92, 0.86, 0.8];
 /** Largest screenshot we accept before conversion (the server limit applies after). */
 export const MAX_IMAGE_INPUT_BYTES = 20 * 1024 * 1024;
 /** Server limit after conversion (keep in sync with LIMITS.imageBytes). */
@@ -115,9 +116,13 @@ export async function toWebp(file: File): Promise<{ blob: Blob; width: number; h
     if (!g) return { blob: file, width: bitmap.width, height: bitmap.height };
     g.imageSmoothingQuality = "high";
     g.drawImage(bitmap, 0, 0, width, height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", WEBP_QUALITY));
-    const usable = blob && blob.type === "image/webp" && (blob.size < file.size || file.type !== "image/webp");
-    return usable ? { blob, width, height } : { blob: file, width: bitmap.width, height: bitmap.height };
+    let blob: Blob | null = null;
+    for (const q of WEBP_QUALITIES) {
+      blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", q));
+      if (!blob || blob.type !== "image/webp" || blob.size <= MAX_IMAGE_BYTES) break;
+    }
+    const usable = !!blob && blob.type === "image/webp" && (blob.size < file.size || file.type !== "image/webp");
+    return usable && blob ? { blob, width, height } : { blob: file, width: bitmap.width, height: bitmap.height };
   } finally {
     bitmap.close();
   }

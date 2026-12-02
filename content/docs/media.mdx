@@ -15,10 +15,10 @@ ImageKit re-encodes every new video it delivers, once per browser format. That u
 
 ## Screenshots: browser → ImageKit
 
-The flow lives in `lib/imagekitUpload.ts`. An identical copy is in the storefront repo.
+The flow lives in `lib/imagekitUpload.ts`. A copy is in the storefront repo; the admin's saves at a higher quality (below).
 
 1. **Check the pick.** The admin uploader (`components/admin/MediaUpload.tsx`) accepts PNG, JPG or WebP up to 20 MB (`MAX_IMAGE_INPUT_BYTES`).
-2. **Convert to WebP.** `toWebp` draws the image on a canvas, at most 2560 px wide (`MAX_IMAGE_WIDTH`), and encodes WebP at quality 0.86. Tall full-page shots keep their full height. If the browser cannot encode WebP, or the result is not smaller, the original file is used.
+2. **Convert to WebP.** `toWebp` draws the image on a canvas, at most 2560 px wide (`MAX_IMAGE_WIDTH`), and encodes WebP. The admin tries quality 0.92 first and steps down to 0.86, then 0.8, only when a file would pass the 5 MB limit (small text stays crisp); the storefront's copy uses 0.86. Tall full-page shots keep their full height. If the browser cannot encode WebP, or the result is not smaller, the original file is used.
 3. **Check the size again.** After conversion the file must be 5 MB or less, or the upload stops with a readable error.
 4. **Name it for SEO.** `seoSlug` turns the site and label into a name like `kencho-group-website-screenshot-2.webp`. ImageKit adds a short unique suffix (`useUniqueFileName`), so a replaced file never serves a stale CDN copy.
 5. **Get a signature.** The browser calls the `media.uploadAuth` action. It needs a signed-in user. It returns a token, an expiry (30 minutes), an HMAC-SHA1 signature, the public key and the URL endpoint. The private key never leaves Convex.
@@ -49,6 +49,8 @@ The flow lives in `lib/videoUpload.ts`. An identical copy is in the storefront r
 7. **Upload.** The browser sends a `PUT` with the file and its `Content-Type`.
 8. **Register.** The browser calls the `media.registerVideo` mutation with the key, type, size, width, height and duration.
 
+**A preview video in a scene.** In the admin, "Make mockup" on the preview video (edit page) and "Put in a scene" under the picked video (create form) open the Cover tool with the video playing on the scene's screen. Saving draws every frame into the scene in the browser (`lib/mockup/video.ts`) and makes a 1920 × 1080 H.264 MP4 without sound, 60 seconds at most, at a bitrate that keeps it under the admin's 40 MB. That finished file goes up as it is (`useFinishedVideoUpload`: `media.videoUploadUrl`, then `media.registerVideo`), not compressed again. `listings.applyMockup` puts it in the preview video's place and keeps the original on it (`mockupOf`), like a mockup cover; `listings.revertMockup` puts the original back. A new listing links the two with `listings.linkMockup`.
+
 ### What `media.registerVideo` checks
 
 - The caller is signed in.
@@ -64,10 +66,22 @@ The duration is kept on the row (`durationSec`). The social desk uses it to chec
 
 Uploads go straight from the browser to storage, so the buckets must allow it.
 
-- **R2 bucket.** Its CORS policy must allow `PUT` from the sites that upload (the admin, the Studio and the storefront) for direct uploads.
+- **R2 bucket.** Its CORS policy must allow `PUT` from the sites that upload (the admin, the Studio and the storefront) for direct uploads, and `GET` (with the `range` header) from the admin and the Studio: putting a video in a scene reads the stored video in the browser and draws it frame by frame.
 - **ImageKit.** Uploads go to ImageKit's own upload API with a signature, which accepts browser posts.
 
-<Callout kind="warning">If video uploads fail with a network error and no HTTP status, check the R2 bucket's CORS policy first. The browser hides the real answer when CORS blocks it.</Callout>
+<Callout kind="warning">If video uploads fail with a network error and no HTTP status, or a video in a scene shows "The video could not be loaded", check the R2 bucket's CORS policy first. The browser hides the real answer when CORS blocks it.</Callout>
+
+## Display quality
+
+Three lossy saves softened the mockup covers before 2026-12-02. Each is now lighter:
+
+| Step | Now |
+| --- | --- |
+| Upload (admin) | WebP at 0.92 (see above) |
+| ImageKit delivery | The storefront asks for the uploaded file itself (`tr=orig-true`, `imagekitOriginal` in `lib/imageLoader.ts`), so ImageKit doesn't re-compress it at its default quality first |
+| Next's optimiser | Resizes for the screen at quality 90 (`MediaImage`, `MEDIA_QUALITY`) instead of 75 |
+
+Pictures published to the networks are fetched from ImageKit as JPEG at quality 95 (`jpegUrl` in `convex/lib/socialApi.ts`), not at ImageKit's default.
 
 ## Where URLs are stored
 
@@ -142,7 +156,7 @@ The Studio stores its post pictures on ImageKit, in `/social/graphics/`. They ar
 Post videos ("Upload video" in the Studio) go to R2:
 
 - `media.socialVideoUploadUrl` (admins only) returns a presigned PUT URL, valid for 15 minutes, for an MP4 of 100 MB or less. The key looks like `social/uploads/<name>-video-<random>.mp4`.
-- `media.registerSocialVideo` records the file with `store: "r2"` and returns its public URL.
+- `media.registerSocialVideo` records the file with `store: "r2"` and returns its public URL. A video the Studio put in a scene also sends `source` (the video it was made from) and `mockup` (the scene settings); the row gets `mockupOf` and `mockup` when we hold that source video.
 - It schedules `media.verifySocialVideo`, which sends a `HEAD` request to R2. If the object is missing, too big or not an MP4, the row is marked `invalid` and the object is deleted.
 
 How the Studio makes the pictures and prepares the videos is on the Studio page. The contract is `docs/post-editing.md`.

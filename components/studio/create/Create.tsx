@@ -13,8 +13,9 @@ import { formatDay } from "@/lib/storefront";
 import { captionedNetworks, captionsFit, captionsForSave, NETWORK_LABEL, type Captions } from "@/lib/studio/captions";
 import { draftCaptions, storyCaption, type DraftFacts } from "@/lib/studio/drafts";
 import { createDraftStore } from "@/lib/studio/persist";
-import { FEED_SHAPES, SHAPES, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
-import { uploadPostVideo } from "@/lib/studio/postVideo";
+import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
+import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { POST_VIDEO_MAX_BYTES, uploadPostVideo } from "@/lib/studio/postVideo";
 import { formatTbilisi } from "@/lib/studio/time";
 import { useAmbient } from "../Ambient";
 import { CaptionEditor, StoryNetworks } from "../CaptionEditor";
@@ -23,7 +24,7 @@ import { CheckIcon, PlusIcon, ReelIcon, TrashIcon } from "../icons";
 import { ikUrl } from "../media";
 import { EarlierGlyph, LaterGlyph, PlayGlyph } from "../queue/glyphs";
 import { MEDIA_MAX, isStoryShape } from "../queue/mediaEdit";
-import { uploadDeviceImage, uploadMadePicture } from "../queue/upload";
+import { uploadDeviceImage, uploadMadePicture, uploadMadeVideo } from "../queue/upload";
 import { TimeSheet } from "../TimeSheet";
 import { ConfirmSheet, PageHead, Segmented } from "../ui";
 import { BadgeControls, PLAIN_LOOK, PicturePreview, SceneFields, startView, type Look } from "./PictureEditor";
@@ -52,10 +53,27 @@ type ImageItem = {
   role: string;
   look: Look;
 };
-type VideoItem = { key: string; kind: "video"; url: string; width: number | null; height: number | null; durationSec: number | null; role: string };
+type VideoItem = {
+  key: string;
+  kind: "video";
+  /** The video as it is. */
+  url: string;
+  /** The video a scene uses: the video itself, or a preview video's original (admin Cover tool). */
+  sourceUrl: string;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  role: string;
+  look: Look;
+};
 type Item = ImageItem | VideoItem;
 
-/** A finished picture of an item, for the look and shape it was made with. */
+/** An item kept by an older version of this page (videos had no look then). */
+function readItem(item: Item): Item {
+  return { ...item, sourceUrl: item.sourceUrl ?? item.url, look: item.look ?? PLAIN_LOOK } as Item;
+}
+
+/** A finished picture or video of an item, for the look and shape it was made with. */
 type Made = { sig: string; url: string };
 
 /** Everything chosen and typed on this page, as kept between visits. */
@@ -79,8 +97,8 @@ function freshDraft(story: boolean): CreateDraft {
 let seq = 0;
 const newKey = () => `${Date.now().toString(36)}-${(seq += 1)}`;
 
-const needsRender = (item: Item) => item.kind === "image" && (!!item.look.scene || !!item.look.badge);
-const sigOf = (item: ImageItem, shape: MockupFormat) => JSON.stringify([item.look.scene ? item.sourceUrl : item.url, item.look, item.look.scene ? shape : null]);
+const needsRender = (item: Item) => !!item.look.scene || !!item.look.badge;
+const sigOf = (item: Item, shape: MockupFormat) => JSON.stringify([item.kind, item.look.scene ? item.sourceUrl : item.url, item.look, item.look.scene ? shape : null]);
 
 /** One step: a glass section with its large number; `done` turns the number into a check. */
 function Step({ n, title, aside, done, children }: { n: string; title: string; aside?: React.ReactNode; done?: boolean; children: React.ReactNode }) {
@@ -117,7 +135,7 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   // "New story" (Home) starts a story even over a kept draft, when that draft could be one.
   const start = kept ? { ...kept, story: kept.story || (startAsStory && kept.items.length <= 1) } : freshDraft(startAsStory);
   const [listingId, setListingId] = useState<Id<"listings"> | null>(start.listingId);
-  const [items, setItems] = useState<Item[]>(start.items);
+  const [items, setItems] = useState<Item[]>(() => start.items.map(readItem));
   const [shape, setShape] = useState<MockupFormat>(start.shape === "story" ? "portrait" : start.shape);
   const [story, setStory] = useState(start.story);
   const [captions, setCaptions] = useState<Captions | null>(start.captions);
@@ -155,8 +173,8 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   const max = story ? 1 : MEDIA_MAX;
   const effShape: MockupFormat = story ? "story" : shape;
   const current = items[Math.min(sel, items.length - 1)] ?? null;
-  const currentImage = current?.kind === "image" ? current : null;
-  const look = currentImage?.look ?? template;
+  const look = current?.look ?? template;
+  const noun = current?.kind === "video" ? "video" : "picture";
   const awards = site?.awards ?? [];
   const siteName = site?.slug ?? "post";
 
@@ -185,11 +203,8 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
     const added = next.slice(0, room);
     if (added.length < next.length) showAlert(story ? "A story is one picture or video." : `A post holds ${MEDIA_MAX} pictures and videos at most.`);
     if (!added.length) return;
-    // The look previewed beforehand goes to the first picture.
-    if (have.length === 0 && (template.scene || template.badge)) {
-      const first = added.findIndex((i) => i.kind === "image");
-      if (first >= 0) added[first] = { ...(added[first] as ImageItem), look: template };
-    }
+    // The look previewed beforehand goes to the first picture or video.
+    if (have.length === 0 && (template.scene || template.badge)) added[0] = { ...added[0], look: template };
     const all = [...have, ...added];
     latest.current = all;
     setSel(have.length);
@@ -219,7 +234,7 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
     try {
       setBusy("Reading the video…");
       const v = await uploadPostVideo(file, siteName, videoUploadUrl, (args) => registerVideo(args), setBusy);
-      addItems([{ key: newKey(), kind: "video", url: v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "video" }]);
+      addItems([{ key: newKey(), kind: "video", url: v.url, sourceUrl: v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "video", look: PLAIN_LOOK }]);
       showAlert(v.converted ? "Video converted to MP4 and added." : "Video added.", "success");
     } catch (err) {
       showError(err);
@@ -242,11 +257,11 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   }
 
   function setLook(next: Look) {
-    if (!currentImage) {
+    if (!current) {
       setTemplate(next);
       return;
     }
-    setItems(items.map((it) => (it.key === currentImage.key ? { ...currentImage, look: next } : it)));
+    setItems(items.map((it) => (it.key === current.key ? { ...it, look: next } : it)));
   }
 
   /** A new shape: every scene is framed again for it (framing is per shape; colours and the screenshot's place stay). */
@@ -255,7 +270,7 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
       const m = l.scene && lib.mockups.find((x) => x.recipe.id === l.scene!.scene);
       return m && l.scene ? { ...l, scene: { scene: l.scene.scene, ...startView(m, next, l.scene) } } : l;
     };
-    setItems(items.map((it) => (it.kind === "image" ? { ...it, look: frame(it.look) } : it)));
+    setItems(items.map((it) => ({ ...it, look: frame(it.look) })));
     setTemplate(frame(template));
   }
 
@@ -280,15 +295,15 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
     setCaptions(null);
     setStoryCaps(null);
     // Another site's badge does not carry over.
-    setItems(items.map((it) => (it.kind === "image" && it.look.badge ? { ...it, look: { ...it.look, badge: null } } : it)));
+    setItems(items.map((it) => (it.look.badge ? { ...it, look: { ...it.look, badge: null } } : it)));
     setTemplate({ ...template, badge: null });
   }
 
-  // What is in the post already: every item's URL, and for a picture the screenshot behind it.
-  const inPost = new Set(items.flatMap((i) => (i.kind === "image" ? [i.url, i.sourceUrl] : [i.url])));
+  // What is in the post already: every item's URL, and the screenshot or video behind it.
+  const inPost = new Set(items.flatMap((i) => [i.url, i.sourceUrl]));
 
   // ── Captions ──────────────────────────────────────────────────────────
-  const badged = items.find((i): i is ImageItem => i.kind === "image" && !!i.look.badge);
+  const badged = items.find((i) => !!i.look.badge);
   const award = badged ? awards.find((a) => a.slug === badged.look.badge?.award) : undefined;
   const facts: DraftFacts = {
     title: site?.title,
@@ -311,17 +326,17 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
     ? null
     : first.kind === "image" && !first.look.scene && !(first.width && first.height && isStoryShape(first.width, first.height))
       ? "A story is 9:16. Put this picture in a scene (it is drawn 9:16), or use a 1080 × 1920 picture."
-      : first.kind === "video" && first.width && first.height && !isStoryShape(first.width, first.height)
-        ? `A story video is 9:16, and this one is ${first.width} × ${first.height}.`
+      : first.kind === "video" && !first.look.scene && first.width && first.height && !isStoryShape(first.width, first.height)
+        ? `A story video is 9:16, and this one is ${first.width} × ${first.height}. Put it in a scene (it is drawn 9:16), or use a 9:16 video.`
         : null;
-  const sceneOff = items.some((i) => i.kind === "image" && i.look.scene && made[i.key]?.sig !== sigOf(i, effShape)) && lib.folder !== "ready";
+  const sceneOff = items.some((i) => i.look.scene && made[i.key]?.sig !== sigOf(i, effShape)) && lib.folder !== "ready";
   const problem =
     items.length === 0
       ? "Add a picture or a video first."
       : storyProblem
         ? storyProblem
         : sceneOff
-          ? "Connect the mockup folder (step 03) to draw the scene pictures. Scenes work in Chrome or Edge on your computer."
+          ? "Connect the mockup folder (step 03) to draw the scenes. Scenes work in Chrome or Edge on your computer."
           : networks.length === 0
             ? "Give at least one network a caption."
             : !captionsFit(finalCaptions)
@@ -331,35 +346,48 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   const draftReady = items.length > 0 && !storyProblem && !sceneOff && busy === null && saving === null;
 
   // ── Saving ────────────────────────────────────────────────────────────
-  /** Draws and uploads every scene or badged picture that isn't made yet; returns the post's media in order. */
+  /** Draws and uploads every scene or badged picture or video that isn't made yet; returns the post's media in order. */
   async function makeMedia() {
     const out: { kind: "image" | "video"; url: string; role: string }[] = [];
     const nextMade = { ...made };
-    const todo = items.filter((i) => i.kind === "image" && needsRender(i) && made[i.key]?.sig !== sigOf(i, effShape)).length;
+    const todo = items.filter((i) => needsRender(i) && made[i.key]?.sig !== sigOf(i, effShape)).length;
     let n = 0;
     for (const [i, item] of items.entries()) {
-      if (item.kind === "video") {
-        out.push({ kind: "video", url: item.url, role: item.role });
-        continue;
-      }
       if (!needsRender(item)) {
-        out.push({ kind: "image", url: item.url, role: item.role });
+        out.push({ kind: item.kind, url: item.url, role: item.role });
         continue;
       }
       const sig = sigOf(item, effShape);
       const done = nextMade[item.key];
       if (done?.sig === sig) {
-        out.push({ kind: "image", url: done.url, role: item.look.scene ? "mockup" : "graphic" });
+        out.push({ kind: item.kind, url: done.url, role: item.look.scene ? "mockup" : item.kind === "video" ? "video" : "graphic" });
         continue;
       }
       n += 1;
-      setBusy(todo > 1 ? `Making picture ${n} of ${todo}…` : "Making the picture…");
+      const what = item.kind === "video" ? "video" : "picture";
+      const step = todo > 1 ? `Making ${what} ${n} of ${todo}` : `Making the ${what}`;
+      setBusy(`${step}…`);
+      const scene = item.look.scene ? lib.mockups.find((x) => x.recipe.id === item.look.scene!.scene) : null;
+      if (item.look.scene && !scene) throw new Error(`Item ${i + 1}: its scene is not in the mockup folder.`);
+      const settings = item.look.scene ? { ...item.look.scene, format: effShape, ...(item.look.badge ? { badge: item.look.badge } : {}) } : null;
       let picked;
-      if (item.look.scene) {
-        const m = lib.mockups.find((x) => x.recipe.id === item.look.scene!.scene);
-        if (!m) throw new Error(`Picture ${i + 1}: its scene is not in the mockup folder.`);
-        const picture = await renderScenePicture(await m.load(), await loadShot(item.sourceUrl), item.look.scene, effShape, item.look.badge);
-        const settings = { ...item.look.scene, format: effShape, ...(item.look.badge ? { badge: item.look.badge } : {}) };
+      if (item.kind === "video") {
+        const badge = item.look.badge;
+        const art = badge ? await loadBadge(badge) : null;
+        const video = await renderSceneVideo({
+          source: await loadVideoFile(item.look.scene ? item.sourceUrl : item.url),
+          scene: scene && item.look.scene ? { layers: await scene.load(), view: item.look.scene } : null,
+          ...(item.look.scene ? VIDEO_SIZES[effShape] : {}),
+          badge: art && badge ? { image: art, place: (w, h) => badgeBox(w, h, badge, art.width / art.height) } : null,
+          keepAudio: true,
+          maxBytes: POST_VIDEO_MAX_BYTES,
+          maxBitrate: 8_000_000,
+          onProgress: (p) => setBusy(`${step}: ${Math.round(p * 100)}%`),
+        });
+        setBusy(`${step}: uploading…`);
+        picked = await uploadMadeVideo(video, siteName, videoUploadUrl, (args) => registerVideo(args), settings ? { source: item.sourceUrl, mockup: settings } : null);
+      } else if (scene && item.look.scene && settings) {
+        const picture = await renderScenePicture(await scene.load(), await loadShot(item.sourceUrl), item.look.scene, effShape, item.look.badge);
         picked = await uploadMadePicture(picture, siteName, socialAuth, (args) => registerSocial(args), { source: item.sourceUrl, mockup: settings });
       } else {
         const picture = await renderBadgedPicture(await loadShot(item.url), item.look.badge!);
@@ -367,7 +395,7 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
       }
       nextMade[item.key] = { sig, url: picked.url };
       setMade({ ...nextMade });
-      out.push({ kind: "image", url: picked.url, role: picked.role });
+      out.push({ kind: item.kind, url: picked.url, role: picked.role });
     }
     return out;
   }
@@ -406,32 +434,30 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
 
   // ── Layout ────────────────────────────────────────────────────────────
   const sceneName = look.scene ? (lib.mockups.find((m) => m.recipe.id === look.scene!.scene)?.recipe.label ?? "Scene") : "As it is";
-  const preview =
-    current?.kind === "video" ? (
-      <div className="st-pe-preview">
-        <video className="st-pe-video" src={current.url} controls playsInline preload="metadata" />
-      </div>
-    ) : (
-      <PicturePreview
-        lib={lib}
-        look={look}
-        shape={effShape}
-        sourceUrl={currentImage?.sourceUrl ?? null}
-        plainUrl={currentImage?.url ?? null}
-        plainSize={currentImage?.width && currentImage.height ? { width: currentImage.width, height: currentImage.height } : null}
-      />
-    );
-  const previewNote = current?.kind === "video"
-    ? "The video goes out as it is."
-    : look.scene
-      ? `Drawn ${SHAPES[effShape].width} × ${SHAPES[effShape].height} (${SHAPES[effShape].ratio}) when you save. The screenshot it came from is kept, so the picture can be changed later.`
-      : currentImage
-        ? look.badge
-          ? "This picture goes out as it is, with the badge on it."
-          : "This picture goes out as it is. Pick a scene to put it in a mockup."
-        : look.scene
-          ? "Previewed with a placeholder: the first picture you add lands in this scene."
-          : "Every scene is listed in step 03. Pick one to preview it before adding a picture.";
+  const preview = (
+    <PicturePreview
+      key={current?.key ?? "template"}
+      lib={lib}
+      look={look}
+      shape={effShape}
+      sourceUrl={current?.sourceUrl ?? null}
+      plainUrl={current?.url ?? null}
+      plainSize={current?.width && current.height ? { width: current.width, height: current.height } : null}
+      video={current?.kind === "video"}
+    />
+  );
+  const size = current?.kind === "video" ? VIDEO_SIZES[effShape] : SHAPES[effShape];
+  const previewNote = look.scene
+    ? current?.kind === "video"
+      ? `Made as a ${size.width} × ${size.height} MP4 with its sound when you save; this takes a while for a long video. The video it came from is kept, so it can be changed later.`
+      : current
+        ? `Drawn ${size.width} × ${size.height} (${SHAPES[effShape].ratio}) when you save. The screenshot it came from is kept, so the picture can be changed later.`
+        : "Previewed with a placeholder: the first picture or video you add lands in this scene."
+    : current
+      ? look.badge
+        ? `This ${noun} goes out as it is, with the badge on it.`
+        : `This ${noun} goes out as it is. Pick a scene to put it on a device.`
+      : "Every scene is listed in step 03. Pick one to preview it before adding a picture or video.";
 
   const steps = (
     <>
@@ -456,25 +482,25 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
             <Segmented
               kind="radio"
               size="sm"
-              label="Shape of the scene pictures"
+              label="Shape of the scene pictures and videos"
               value={shape}
               onChange={pickShape}
               options={FEED_SHAPES.map((s) => ({ value: s, label: `${SHAPES[s].label} ${SHAPES[s].ratio}` }))}
             />
           )}
         </div>
-        <p className="st-note">{story ? "A story is one 9:16 picture or video, for Instagram and Facebook." : `${SHAPES[shape].hint}. Scene pictures are drawn in this shape; pictures used as they are keep their own.`}</p>
+        <p className="st-note">{story ? "A story is one 9:16 picture or video, for Instagram and Facebook." : `${SHAPES[shape].hint}. Scene pictures and videos are made in this shape; files used as they are keep their own.`}</p>
 
         {items.length > 0 && (
           <ol className="st-pe-strip" aria-label="Pictures in posting order">
             {items.map((it, i) => {
-              const done = it.kind === "image" && made[it.key]?.sig === sigOf(it, effShape) ? made[it.key].url : null;
+              const done = made[it.key]?.sig === sigOf(it, effShape) ? made[it.key].url : null;
               return (
                 <li key={it.key} className="st-pe-item">
                   <button type="button" className="st-pe-thumb" aria-pressed={i === sel} aria-label={`Picture ${i + 1}${it.kind === "video" ? " (video)" : ""}`} onClick={() => setSel(i)}>
                     {it.kind === "video" ? (
                       <>
-                        <video src={`${it.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
+                        <video src={`${done ?? it.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
                         <span className="st-pe-play" aria-hidden="true">
                           <PlayGlyph size={16} />
                         </span>
@@ -483,8 +509,8 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
                       <img src={ikUrl(done ?? it.url, 320)} alt="" decoding="async" draggable={false} />
                     )}
                     <span className="st-mchip st-pe-n">{i + 1}</span>
-                    {it.kind === "image" && it.look.scene && <span className="st-mchip st-pe-tag">Scene</span>}
-                    {it.kind === "image" && !it.look.scene && it.look.badge && <span className="st-mchip st-pe-tag">Badge</span>}
+                    {it.look.scene && <span className="st-mchip st-pe-tag">Scene</span>}
+                    {!it.look.scene && it.look.badge && <span className="st-mchip st-pe-tag">Badge</span>}
                   </button>
                   <span className="st-pe-acts">
                     <button type="button" className="st-icon-btn is-plain" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${i + 1} earlier`}>
@@ -573,12 +599,12 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
                 <button
                   type="button"
                   className="st-create-shot st-pe-shot-video"
-                  aria-pressed={inPost.has(site.video.url)}
-                  disabled={inPost.has(site.video.url) || items.length >= max}
+                  aria-pressed={inPost.has(site.video.url) || (site.video.sourceUrl ? inPost.has(site.video.sourceUrl) : false)}
+                  disabled={inPost.has(site.video.url) || (site.video.sourceUrl ? inPost.has(site.video.sourceUrl) : false) || items.length >= max}
                   aria-label="Add the preview video"
                   onClick={() => {
                     const v = site.video!;
-                    addItems([{ key: newKey(), kind: "video", url: v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "preview" }]);
+                    addItems([{ key: newKey(), kind: "video", url: v.url, sourceUrl: v.sourceUrl ?? v.url, width: v.width, height: v.height, durationSec: v.durationSec, role: "preview", look: PLAIN_LOOK }]);
                   }}
                 >
                   <video src={`${site.video.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
@@ -592,24 +618,18 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
         )}
       </Step>
 
-      <Step n="03" title="Look" aside={current?.kind === "video" ? "Video" : `${currentImage ? `Picture ${Math.min(sel, items.length - 1) + 1} · ` : ""}${sceneName}`}>
+      <Step n="03" title="Look" aside={`${current ? `${current.kind === "video" ? "Video" : "Picture"} ${Math.min(sel, items.length - 1) + 1} · ` : ""}${sceneName}`}>
         {!wide && (
           <div className="st-pe-stage">
             {preview}
             <p className="st-note">{previewNote}</p>
           </div>
         )}
-        {current?.kind === "video" ? (
-          <p className="st-note">Scenes and badges are for pictures. Pick a picture above to change its look.</p>
-        ) : (
-          <>
-            <SceneFields lib={lib} look={look} shape={effShape} onLook={setLook} />
-            <div className="st-stack">
-              <h3 className="st-h3">Award badge</h3>
-              <BadgeControls awards={awards} badge={look.badge} onBadge={(badge) => setLook({ ...look, badge })} />
-            </div>
-          </>
-        )}
+        <SceneFields lib={lib} look={look} shape={effShape} onLook={setLook} />
+        <div className="st-stack">
+          <h3 className="st-h3">Award badge</h3>
+          <BadgeControls awards={awards} badge={look.badge} onBadge={(badge) => setLook({ ...look, badge })} />
+        </div>
       </Step>
 
       <Step

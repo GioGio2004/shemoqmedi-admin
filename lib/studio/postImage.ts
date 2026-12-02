@@ -9,7 +9,7 @@
 // uploaded.
 
 import type { MockupBadge, MockupFormat } from "@/convex/lib/mockup";
-import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, type MockupLayers, type MockupView } from "@/lib/mockup/compose";
+import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, drawMockup, type MockupLayers, type MockupView } from "@/lib/mockup/compose";
 import { STOREFRONT_URL } from "@/lib/storefront";
 
 export type { MockupBadge, MockupFormat };
@@ -20,6 +20,14 @@ export const SHAPES: Record<MockupFormat, { label: string; ratio: string; width:
   square: { label: "Square", ratio: "1:1", width: 1440, height: 1440, hint: "Works on every network" },
   wide: { label: "Wide", ratio: "16:9", width: 1920, height: 1080, hint: "Keeps laptop and stage scenes whole" },
   story: { label: "Story", ratio: "9:16", width: 1080, height: 1920, hint: "Instagram and Facebook stories" },
+};
+
+/** The size of a video drawn in a scene, per shape (the networks' own video sizes). */
+export const VIDEO_SIZES: Record<MockupFormat, { width: number; height: number }> = {
+  portrait: { width: 1080, height: 1350 },
+  square: { width: 1080, height: 1080 },
+  wide: { width: 1920, height: 1080 },
+  story: { width: 1080, height: 1920 },
 };
 
 /** Shapes for a feed post (a story is always 9:16). */
@@ -82,7 +90,7 @@ function toJpeg(canvas: HTMLCanvasElement, quality = 0.92): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not export the picture."))), "image/jpeg", quality));
 }
 
-async function drawBadge(g: CanvasRenderingContext2D, width: number, height: number, badge: MockupBadge) {
+export async function drawBadge(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number, badge: MockupBadge) {
   const art = await loadBadge(badge);
   const box = badgeBox(width, height, badge, art.width / art.height);
   g.imageSmoothingQuality = "high";
@@ -103,13 +111,12 @@ export async function renderScenePicture(
   try {
     renderer.setScene(layers);
     renderer.setShot(shot);
-    renderer.render(width, height, view);
     const out = document.createElement("canvas");
     out.width = width;
     out.height = height;
     const g = out.getContext("2d");
     if (!g) throw new Error("This browser can't finish the picture.");
-    g.drawImage(gl, 0, 0);
+    drawMockup(renderer, gl, g, width, height, view);
     if (badge) await drawBadge(g, width, height, badge);
     return { blob: await toJpeg(out), width, height };
   } finally {

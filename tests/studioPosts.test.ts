@@ -41,8 +41,9 @@ import {
   type MockupOf,
 } from "../components/studio/queue/mediaEdit";
 import { uploadDeviceImage, uploadMadePicture } from "../components/studio/queue/upload";
-import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, FEED_SHAPES, SHAPES, ZOOM_MAX, ZOOM_OUT_MIN, badgeBox, badgeUrl, defaultBadge, frameScene, minZoom, type MockupFormat } from "../lib/studio/postImage";
+import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, FEED_SHAPES, SHAPES, VIDEO_SIZES, ZOOM_MAX, ZOOM_OUT_MIN, badgeBox, badgeUrl, defaultBadge, frameScene, minZoom, type MockupFormat } from "../lib/studio/postImage";
 import { POST_VIDEO_INPUT_MAX, POST_VIDEO_MAX_BYTES, postVideoProblem } from "../lib/studio/postVideo";
+import { bitrateFor, plainSize } from "../lib/mockup/video";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 
@@ -426,7 +427,7 @@ describe("social.site", () => {
         { url: shot.url, role: "screenshot", width: 1440, height: 3200, sourceUrl: null },
       ],
       // R2 rows follow R2_PUBLIC_URL.
-      video: { url: `${R2}/${key}`, width: 1280, height: 720, durationSec: 24.5 },
+      video: { url: `${R2}/${key}`, width: 1280, height: 720, durationSec: 24.5, sourceUrl: null },
       awards: [
         { slug: sotd.slug, tier: "SOTD", name: TIER_NAMES.SOTD, date: "2026-12-01" },
         { slug: hm.slug, tier: "HM", name: TIER_NAMES.HM, date: "2026-11-28" },
@@ -885,6 +886,70 @@ describe("post videos on R2", () => {
     expect(R2_LISTING_KEY.test("social/uploads/a-video-0123456789.mp4")).toBe(false);
     expect(R2_SOCIAL_KEY.test("listings/a/a.mp4")).toBe(false);
   });
+  it("a video put in a scene keeps the video it came from when we hold it, and social.get says so", async () => {
+    const env = await setup();
+    const source = await env.admin.mutation(api.media.registerSocialVideo, { key: "social/uploads/paper-video-0000000001.mp4", size: 3_000_000, width: 1920, height: 1080, durationSec: 12 });
+    const made = await env.admin.mutation(api.media.registerSocialVideo, {
+      key: "social/uploads/paper-video-0000000002.mp4",
+      size: 4_000_000,
+      width: 1080,
+      height: 1350,
+      durationSec: 12,
+      source: source.url,
+      mockup: SCENE,
+    });
+    expect(await mediaRowOf(env, made.mediaId)).toMatchObject({ mockupOf: source.mediaId, mockup: SCENE, kind: "video" });
+    const post = await env.admin.mutation(api.social.create, { kind: "custom", media: [{ kind: "video", url: made.url, role: "mockup" }] });
+    const got = await env.admin.query(api.social.get, { id: post.id });
+    expect(got.mediaDetails[0].mockup).toEqual({ sourceUrl: source.url, settings: SCENE });
+
+    // A picture or an outside file can't be a video's source: the video is stored without a recipe.
+    const shot = await image(env, "/social/graphics/still.jpg");
+    for (const [i, src] of [shot.url, "https://elsewhere.example/v.mp4"].entries()) {
+      const plain = await env.admin.mutation(api.media.registerSocialVideo, {
+        key: `social/uploads/paper-video-000000001${i}.mp4`,
+        size: 1_000_000,
+        source: src,
+        mockup: SCENE,
+      });
+      const row = await mediaRowOf(env, plain.mediaId);
+      expect(row?.mockupOf).toBeUndefined();
+      expect(row?.mockup).toBeUndefined();
+    }
+  });
+});
+
+describe("scene videos: sizes and bitrate", () => {
+  it("VIDEO_SIZES match the picture shapes and the networks' video sizes", () => {
+    for (const shape of Object.keys(SHAPES) as MockupFormat[]) {
+      const v = VIDEO_SIZES[shape];
+      expect(v.width % 2 + v.height % 2).toBe(0);
+      expect(Math.abs(v.width / v.height - SHAPES[shape].width / SHAPES[shape].height)).toBeLessThan(0.001);
+    }
+    expect(VIDEO_SIZES.portrait).toEqual({ width: 1080, height: 1350 });
+    expect(VIDEO_SIZES.story).toEqual({ width: 1080, height: 1920 });
+  });
+
+  it("bitrateFor keeps a video under its size limit and within the bitrate range", () => {
+    // Short videos get the highest bitrate; long ones what fits 90% of the limit.
+    expect(bitrateFor(10, 100 * MB, 8_000_000, true)).toBe(8_000_000);
+    const long = bitrateFor(170, 100 * MB, 8_000_000, true);
+    expect(((long + 160_000) * 170) / 8).toBeLessThanOrEqual(100 * MB * 0.9 + 1);
+    // A 60 s listing preview under the admin's 40 MB at 5 Mbps at most.
+    const preview = bitrateFor(60, 40 * MB, 5_000_000, false);
+    expect(preview).toBeLessThanOrEqual(5_000_000);
+    expect((preview * 60) / 8).toBeLessThanOrEqual(40 * MB * 0.9 + 1);
+    // Never below 0.8 Mbps, never NaN for a zero length.
+    expect(bitrateFor(10_000, MB, 8_000_000, true)).toBe(800_000);
+    expect(bitrateFor(0, 100 * MB, 8_000_000, false)).toBe(8_000_000);
+  });
+
+  it("plainSize keeps the shape, at most 1920 on the longer side, in even numbers", () => {
+    expect(plainSize(3840, 2160)).toEqual({ width: 1920, height: 1080 });
+    expect(plainSize(1080, 1920)).toEqual({ width: 1080, height: 1920 });
+    expect(plainSize(1281, 721)).toEqual({ width: 1282, height: 722 });
+    expect(plainSize(2160, 3841)).toEqual({ width: 1080, height: 1920 });
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -913,11 +978,12 @@ describe("mediaEdit: what the post sheet says about an item", () => {
     expect(itemTitle(vid(), undefined)).toBe("Video");
   });
 
-  it("mockupLabel: Edit mockup when the scene is saved, Put in a scene otherwise, nothing for a video", () => {
+  it("mockupLabel: Edit mockup when the scene is saved, Put in a scene otherwise, for pictures and videos", () => {
     expect(mockupLabel(img(), detail(img(), { mockup }))).toBe("Edit mockup");
     expect(mockupLabel(img(), detail(img()))).toBe("Put in a scene");
     expect(mockupLabel(img(), undefined)).toBe("Put in a scene");
-    expect(mockupLabel(vid("video"), detail(vid("video")))).toBeNull();
+    expect(mockupLabel(vid("video"), detail(vid("video")))).toBe("Put in a scene");
+    expect(mockupLabel(vid("video"), detail(vid("video"), { mockup }))).toBe("Edit mockup");
   });
 
   it("isReelItem, firstVideoIndex and videoChipText: the video chip on a post's card", () => {

@@ -134,6 +134,86 @@ describe("mockup covers (Cover tool)", () => {
   });
 });
 
+describe("preview videos in a scene (Cover tool)", () => {
+  const R2 = "https://pub-test.r2.dev";
+  async function withVideo() {
+    const env = await setup();
+    const now = Date.now();
+    const video = (name: string) =>
+      env.t.run((ctx) =>
+        ctx.db.insert("media", {
+          store: "r2",
+          fileId: `listings/floema/${name}.mp4`,
+          url: `${R2}/listings/floema/${name}.mp4`,
+          filePath: `/listings/floema/${name}.mp4`,
+          kind: "video",
+          contentType: "video/mp4",
+          size: 8_000_000,
+          width: 1920,
+          height: 1080,
+          durationSec: 20,
+          createdAt: now,
+        }),
+      );
+    const preview = await video("floema-website-preview");
+    await env.admin.mutation(api.listings.replaceMedia, { id: env.id, kind: "video", storageId: preview });
+    return { ...env, video, preview };
+  }
+
+  it("puts a video in the scene in the preview video's place and keeps the original", async () => {
+    const { t, admin, id, preview, video } = await withVideo();
+    const before = await admin.query(api.listings.reviewDetail, { id });
+    expect(before?.videoId).toBe(preview);
+    expect(before?.videoMockup).toBeNull();
+
+    const mock = await video("floema-website-preview-mockup");
+    await admin.mutation(api.listings.applyMockup, { id, target: preview, composite: mock, mockup: settings });
+    const detail = await admin.query(api.listings.reviewDetail, { id });
+    expect(detail?.videoId).toBe(mock);
+    expect(detail?.videoMockup?.sourceId).toBe(preview);
+    expect(detail?.videoMockup?.settings.scene).toBe("laptop-float");
+    expect(await exists(t, preview)).not.toBeNull();
+    // The cover is untouched.
+    expect(detail?.coverMockup).toBeNull();
+  });
+
+  it("re-editing replaces the old video mockup; going back restores the original", async () => {
+    const { t, admin, id, preview, video } = await withVideo();
+    const first = await video("m1");
+    const second = await video("m2");
+    await admin.mutation(api.listings.applyMockup, { id, target: preview, composite: first, mockup: settings });
+    await admin.mutation(api.listings.applyMockup, { id, target: first, composite: second, mockup: { ...settings, zoom: 1.4 } });
+    expect(await exists(t, first)).toBeNull();
+    expect((await admin.query(api.listings.reviewDetail, { id }))?.videoMockup?.sourceId).toBe(preview);
+
+    await admin.mutation(api.listings.revertMockup, { id, target: second });
+    const detail = await admin.query(api.listings.reviewDetail, { id });
+    expect(detail?.videoId).toBe(preview);
+    expect(detail?.videoMockup).toBeNull();
+    expect(await exists(t, second)).toBeNull();
+    expect(await exists(t, preview)).not.toBeNull();
+  });
+
+  it("refuses a picture for the video's place and a video for a picture's place", async () => {
+    const { admin, id, cover, preview, video, image } = await withVideo();
+    const still = await image("not-a-video");
+    await expect(admin.mutation(api.listings.applyMockup, { id, target: preview, composite: still, mockup: settings })).rejects.toThrow();
+    const clip = await video("not-a-picture");
+    await expect(admin.mutation(api.listings.applyMockup, { id, target: cover, composite: clip, mockup: settings })).rejects.toThrow();
+  });
+
+  it("a video put in a scene in the create form keeps its original", async () => {
+    const { t, admin, video, image } = await withVideo();
+    const original = await video("new-preview");
+    const mock = await video("new-preview-mockup");
+    await admin.mutation(api.listings.linkMockup, { composite: mock, original, mockup: settings });
+    expect((await t.run((ctx) => ctx.db.get(mock)))?.mockupOf).toBe(original);
+    // A picture can't be the mockup of a video.
+    const still = await image("still");
+    await expect(admin.mutation(api.listings.linkMockup, { composite: still, original, mockup: settings })).rejects.toThrow();
+  });
+});
+
 describe("mockup corner mapping", () => {
   it("maps the screen's corners exactly", () => {
     const quad = [897.87, 738.5, 2942.79, 972.66, 3145.35, 2193.15, 977.96, 2065.23];

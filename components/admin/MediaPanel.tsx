@@ -8,7 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { LIMITS } from "@/convex/lib/taxonomy";
 import { MediaPicker, MultiImagePicker, VideoQualityPicker, useMediaUpload, useVideoQuality, type UploadKind } from "./MediaUpload";
-import { ListingMockupStudio, type MockupTarget } from "./MockupStudio";
+import { ListingMockupStudio, ListingVideoMockupStudio, type MockupTarget } from "./MockupStudio";
 
 type Listing = NonNullable<FunctionReturnType<typeof api.listings.reviewDetail>>;
 type Kind = "cover" | "video";
@@ -52,7 +52,7 @@ function MediaSlot({
   slug: string;
   slot: Slot;
   currentUrl: string | null;
-  /** Cover only: open the Cover tool on this image. */
+  /** Open the Cover tool on this file (the cover, or the preview video). */
   mockup?: { isMockup: boolean; open: () => void };
 }) {
   const upload = useMediaUpload();
@@ -351,6 +351,7 @@ function GalleryManager({ listing, onMockup }: { listing: Listing; onMockup: (ta
 /** All screenshots (cover + up to 4 more) and the video, each replaceable. */
 export function MediaPanel({ listing }: { listing: Listing }) {
   const [studio, setStudio] = useState<MockupTarget | null>(null);
+  const [videoStudio, setVideoStudio] = useState(false);
   return (
     <section className="admin-panel" aria-labelledby="media-heading">
       <p id="media-heading" className="admin-eyebrow mb-2">
@@ -358,8 +359,8 @@ export function MediaPanel({ listing }: { listing: Listing }) {
       </p>
       <p className="mb-6 text-xs leading-relaxed text-black/55">
         Up to {LIMITS.gallery + 1} screenshots: the cover plus {LIMITS.gallery} more. Drop new files, then upload
-        them. Nothing changes until you press the button. &ldquo;Make mockup&rdquo; puts a screenshot into a licensed
-        device scene from your mockup folder; the original is kept.
+        them. Nothing changes until you press the button. &ldquo;Make mockup&rdquo; puts a screenshot, or the preview
+        video, into a licensed device scene from your mockup folder; the original is kept.
       </p>
       <div className="grid gap-10">
         <div className="grid gap-8 md:grid-cols-2">
@@ -381,12 +382,27 @@ export function MediaPanel({ listing }: { listing: Listing }) {
                 }),
             }}
           />
-          <MediaSlot listingId={listing.id} slug={listing.slug} slot={SLOTS.video} currentUrl={listing.videoUrl} />
+          <MediaSlot
+            listingId={listing.id}
+            slug={listing.slug}
+            slot={SLOTS.video}
+            currentUrl={listing.videoUrl}
+            mockup={listing.videoId ? { isMockup: listing.videoMockup !== null, open: () => setVideoStudio(true) } : undefined}
+          />
         </div>
         <GalleryManager listing={listing} onMockup={setStudio} />
       </div>
       {studio && (
         <ListingMockupStudio key={String(studio.id)} listingId={listing.id} slug={listing.slug} target={studio} onClose={() => setStudio(null)} />
+      )}
+      {videoStudio && listing.videoId && listing.videoUrl && (
+        <ListingVideoMockupStudio
+          key={String(listing.videoId)}
+          listingId={listing.id}
+          slug={listing.slug}
+          target={{ id: listing.videoId, url: listing.videoUrl, mockup: listing.videoMockup }}
+          onClose={() => setVideoStudio(false)}
+        />
       )}
     </section>
   );

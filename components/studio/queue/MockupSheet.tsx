@@ -6,11 +6,13 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useMockupLibrary } from "@/components/admin/mockup/parts";
 import { loadShot } from "@/lib/mockup/library";
-import { FEED_SHAPES, SHAPES, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
+import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { POST_VIDEO_MAX_BYTES } from "@/lib/studio/postVideo";
 import { BadgeControls, PicturePreview, SceneFields, startView, type Look } from "../create/PictureEditor";
 import { Segmented, Sheet, SheetError } from "../ui";
 import type { Picked, PostDetailData } from "./mediaEdit";
-import { uploadMadePicture } from "./upload";
+import { uploadMadePicture, uploadMadeVideo } from "./upload";
 
 /** The feed shape closest to a picture's own (a mockup made before shapes were kept, or a plain image). */
 function nearestShape(width: number | null, height: number | null): MockupFormat {
@@ -20,10 +22,11 @@ function nearestShape(width: number | null, height: number | null): MockupFormat
 }
 
 /**
- * The Cover tool on one picture of a post: put it in a scene (or change the
- * scene it is in), pick the shape, add the site's award badge. "Save" draws
- * the new picture, uploads it and hands it to `onSave`, which swaps it into
- * the post. Picking "Original" on a mockup puts its screenshot back.
+ * The Cover tool on one picture or video of a post: put it in a scene (or
+ * change the scene it is in), pick the shape, add the site's award badge.
+ * "Save" makes the new picture or video, uploads it and hands it to
+ * `onSave`, which swaps it into the post. Picking "Original" on a mockup
+ * puts its screenshot or video back.
  */
 export function MockupSheet({
   open,
@@ -44,8 +47,8 @@ export function MockupSheet({
   onSave: (picked: Picked) => Promise<void>;
 }) {
   return (
-    <Sheet open={open} onClose={onClose} title={`Picture ${index + 1}`} subtitle={title} size="large" wide>
-      {open && post.media[index]?.kind === "image" && <Editor key={`${post.id}-${index}-${post.media[index].url}`} post={post} index={index} resets={resets} onSave={onSave} onClose={onClose} />}
+    <Sheet open={open} onClose={onClose} title={`${post.media[index]?.kind === "video" ? "Video" : "Picture"} ${index + 1}`} subtitle={title} size="large" wide>
+      {open && post.media[index] && <Editor key={`${post.id}-${index}-${post.media[index].url}`} post={post} index={index} resets={resets} onSave={onSave} onClose={onClose} />}
     </Sheet>
   );
 }
@@ -60,6 +63,10 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
   const site = useQuery(api.social.site, post.listing ? { listingId: post.listing.id } : "skip");
   const socialAuth = useAction(api.media.socialUploadAuth);
   const register = useMutation(api.media.registerSocial);
+  const videoUploadUrl = useAction(api.media.socialVideoUploadUrl);
+  const registerVideo = useMutation(api.media.registerSocialVideo);
+  const isVideo = item.kind === "video";
+  const [progress, setProgress] = useState<number | null>(null);
 
   const [shape, setShape] = useState<MockupFormat>(() => (story ? "story" : made?.settings.format && made.settings.format !== "story" ? made.settings.format : nearestShape(d?.width ?? null, d?.height ?? null)));
   const [look, setLook] = useState<Look>(() => {
@@ -89,7 +96,29 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
     try {
       let picked: Picked;
       const name = post.listing?.slug ?? "post";
-      if (look.scene) {
+      const scene = look.scene ? lib.mockups.find((x) => x.recipe.id === look.scene!.scene) : null;
+      if (look.scene && !scene) throw new Error("This scene is not in the mockup folder.");
+      const settings = look.scene ? { ...look.scene, format: shape, ...(look.badge ? { badge: look.badge } : {}) } : null;
+      if (isVideo && (look.scene || look.badge)) {
+        const badge = look.badge;
+        const art = badge ? await loadBadge(badge) : null;
+        setProgress(0);
+        const video = await renderSceneVideo({
+          source: await loadVideoFile(sourceUrl),
+          scene: scene && look.scene ? { layers: await scene.load(), view: look.scene } : null,
+          ...(look.scene ? VIDEO_SIZES[shape] : {}),
+          badge: art && badge ? { image: art, place: (w, h) => badgeBox(w, h, badge, art.width / art.height) } : null,
+          keepAudio: true,
+          maxBytes: POST_VIDEO_MAX_BYTES,
+          maxBitrate: 8_000_000,
+          onProgress: setProgress,
+        });
+        setProgress(1);
+        picked = await uploadMadeVideo(video, name, videoUploadUrl, (args) => registerVideo(args), settings ? { source: sourceUrl, mockup: settings } : null);
+      } else if (isVideo) {
+        // "Original" on a video mockup: its video goes back in.
+        picked = { kind: "video", url: sourceUrl, role: "video" };
+      } else if (look.scene) {
         const m = lib.mockups.find((x) => x.recipe.id === look.scene!.scene);
         if (!m) throw new Error("This scene is not in the mockup folder.");
         const picture = await renderScenePicture(await m.load(), await loadShot(sourceUrl), look.scene, shape, look.badge);
@@ -108,20 +137,31 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
       setError(err);
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
   return (
     <div className="st-qmk">
       <div className="st-qmk-preview">
-        <PicturePreview lib={lib} look={look} shape={shape} sourceUrl={sourceUrl} plainUrl={sourceUrl} plainSize={!made && d?.width && d.height ? { width: d.width, height: d.height } : null} />
+        <PicturePreview
+          lib={lib}
+          look={look}
+          shape={shape}
+          sourceUrl={sourceUrl}
+          plainUrl={sourceUrl}
+          plainSize={!made && d?.width && d.height ? { width: d.width, height: d.height } : null}
+          video={isVideo}
+        />
         <p className="st-note">
           {look.scene
-            ? `Drawn ${SHAPES[shape].width} × ${SHAPES[shape].height} (${SHAPES[shape].ratio}) when you save.`
+            ? isVideo
+              ? `Made as a ${VIDEO_SIZES[shape].width} × ${VIDEO_SIZES[shape].height} MP4 with its sound when you save (keep this tab open).`
+              : `Drawn ${SHAPES[shape].width} × ${SHAPES[shape].height} (${SHAPES[shape].ratio}) when you save.`
             : look.badge
               ? "Saved as it is, with the badge on it."
               : wasScene
-                ? "Saving puts the screenshot back without a scene."
+                ? `Saving puts the ${isVideo ? "video" : "screenshot"} back without a scene.`
                 : "Pick a scene, or add the award badge."}
         </p>
       </div>
@@ -136,13 +176,13 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
           <BadgeControls awards={site?.awards ?? []} badge={look.badge} onBadge={(badge) => setLook({ ...look, badge })} />
         </div>
         {resets && <p className="st-note">{resets}</p>}
-        {sceneOff && <p className="st-note st-danger-text">Connect the mockup folder to save a scene picture. Scenes work in Chrome or Edge on your computer.</p>}
+        {sceneOff && <p className="st-note st-danger-text">Connect the mockup folder to save a scene. Scenes work in Chrome or Edge on your computer.</p>}
         <div className="st-actions">
           <button type="button" className="st-btn st-btn-ghost" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button type="button" className="st-btn" onClick={save} disabled={busy || unchanged || sceneOff} data-busy={busy}>
-            {busy ? "Saving…" : "Save picture"}
+            {busy ? (progress !== null && progress < 1 ? `Making the video ${Math.round(progress * 100)}%` : "Saving…") : isVideo ? "Save video" : "Save picture"}
           </button>
         </div>
       </div>

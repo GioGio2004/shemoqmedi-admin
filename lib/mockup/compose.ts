@@ -25,6 +25,12 @@
  * clipping) is a straight line in the screenshot and in the background, so
  * this reproduces the PSD exactly: antialiased edges, rounded corners,
  * highlights, paper texture, shadows on a recoloured background.
+ *
+ * The screenshot can be a still image or a video frame (lib/mockup/video.ts
+ * draws a video into a scene frame by frame). Finished files are drawn at
+ * twice their size and scaled down (drawMockup), with the texture detail
+ * level biased towards the sharper mipmap: small text on the screen stays
+ * crisp instead of being averaged with a blurrier level.
  */
 
 export type Quad = [number, number, number, number, number, number, number, number];
@@ -176,6 +182,8 @@ uniform float uTintRef;       // luminance of the object's own colour
 uniform sampler2D uScreenK;   // S, inside uScreenBox
 uniform vec4 uScreenBox;
 uniform sampler2D uShot;
+uniform float uShotBias;      // mipmap level bias: below 0 = sharper
+uniform float uSceneBias;
 uniform vec2 uShotSize;
 uniform vec2 uInner;
 uniform vec2 uFocus;
@@ -201,7 +209,7 @@ vec2 shotUv(vec2 inner) {
 
 vec3 shotColor(vec2 uv) {
   if (uv.y > 1.0) return uFill;
-  return texture(uShot, clamp(uv, 0.0, 1.0)).rgb;
+  return texture(uShot, clamp(uv, 0.0, 1.0), uShotBias).rgb;
 }
 
 float coverage(vec2 inner) {
@@ -215,8 +223,8 @@ void main() {
   vec2 s = (o - uView.xy) / uView.z;
   vec2 suv = s / uStage;
 
-  vec3 w = texture(uScene, suv).rgb;
-  vec3 b = uHasBg == 1 ? texture(uBgK, suv).rgb : vec3(0.0);
+  vec3 w = texture(uScene, suv, uSceneBias).rgb;
+  vec3 b = uHasBg == 1 ? texture(uBgK, suv, uSceneBias).rgb : vec3(0.0);
   // The scene without its background (below 0 where a shadow burns the background).
   vec3 dev = w - b;
   if (uHasTint == 1) {
@@ -252,7 +260,7 @@ void main() {
   // The screenshot: S already carries the screen's shape, edges and highlights.
   vec2 kuv = (s - uScreenBox.xy) / (uScreenBox.zw - uScreenBox.xy);
   if (all(greaterThanEqual(kuv, vec2(0.0))) && all(lessThanEqual(kuv, vec2(1.0)))) {
-    vec3 k = texture(uScreenK, kuv).rgb;
+    vec3 k = texture(uScreenK, kuv, uSceneBias).rgb;
     // Only the screen takes the screenshot's colour: beyond it (plus two
     // pixels for S's own soft edge) nothing does, whatever S holds there.
     float e = min(min(si.x, uInner.x - si.x), min(si.y, uInner.y - si.y));
@@ -265,8 +273,17 @@ void main() {
 }`;
 
 function sizeOf(src: TexImageSource): [number, number] {
-  const s = src as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number };
-  return [s.naturalWidth || s.width || 1, s.naturalHeight || s.height || 1];
+  const s = src as {
+    width?: number;
+    height?: number;
+    naturalWidth?: number;
+    naturalHeight?: number;
+    videoWidth?: number;
+    videoHeight?: number;
+    displayWidth?: number;
+    displayHeight?: number;
+  };
+  return [s.naturalWidth || s.videoWidth || s.displayWidth || s.width || 1, s.naturalHeight || s.videoHeight || s.displayHeight || s.height || 1];
 }
 
 /** Average colour of the screenshot's bottom row, 0..1 (fills below a short screenshot). */
@@ -329,6 +346,9 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const units = { scene: 0, shot: 1, bgk: 2, screen: 3 } as const;
   const textures = new Map<number, WebGLTexture>();
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+  const maxAniso = aniso ? Math.min(16, Number(gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) || 1) : 1;
+  const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | null;
+  const maxSide = Math.min(dims ? dims[0] : 4096, dims ? dims[1] : 4096, Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096);
 
   const upload = (unit: number, src: TexImageSource | null) => {
     let t = textures.get(unit);
@@ -348,7 +368,7 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       // Mipmaps: without them a scene shown at a third of its size looks jagged.
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     }
@@ -371,12 +391,20 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       upload(units.bgk, next.bgk);
       upload(units.screen, next.screen);
     },
-    setShot(shot: TexImageSource) {
+    /**
+     * The screenshot (an image, or a video frame). `keepFill`: a video's next
+     * frame keeps the bottom colour of its first one (reading it back every
+     * frame would cost time and make the colour flicker).
+     */
+    setShot(shot: TexImageSource, opts: { keepFill?: boolean } = {}) {
       shotSize = sizeOf(shot);
-      fill = bottomColour(shot, shotSize);
+      if (!opts.keepFill) fill = bottomColour(shot, shotSize);
       upload(units.shot, shot);
     },
-    render(width: number, height: number, view: MockupView) {
+    /** The largest picture this browser can draw in one pass, per side. */
+    maxSide,
+    /** `sharpen`: the mipmap bias (default on); off draws the way the tool did before 2026-12-02. */
+    render(width: number, height: number, view: MockupView, opts: { sharpen?: boolean } = {}) {
       if (!layers) return;
       const r = layers.recipe;
       if (canvas.width !== width) canvas.width = width;
@@ -398,6 +426,10 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       gl.uniform2f(U("uShotSize"), shotSize[0], shotSize[1]);
       gl.uniform2f(U("uInner"), r.inner[0], r.inner[1]);
       gl.uniform2f(U("uFocus"), view.focusX, view.focusY);
+      // A level sharper than the default choice (which blends towards a blurrier mipmap).
+      const sharpen = opts.sharpen ?? true;
+      gl.uniform1f(U("uShotBias"), sharpen ? -0.6 : 0);
+      gl.uniform1f(U("uSceneBias"), sharpen ? -0.4 : 0);
       gl.uniform1i(U("uFitWidth"), view.fit === "width" ? 1 : 0);
       gl.uniform3f(U("uFill"), fill[0], fill[1], fill[2]);
       gl.uniformMatrix3fv(U("uScreen"), false, sceneToInner(r.quad, r.inner));
@@ -430,6 +462,30 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
 
 export type MockupRenderer = ReturnType<typeof createMockupRenderer>;
 
+/**
+ * Draws the mockup into `out` (a 2D canvas of the finished size): the scene
+ * is rendered `supersample` times larger, then scaled down with the browser's
+ * high-quality filter, so the page on the screen and the device's edges come
+ * out sharp and clean. `glCanvas` is the renderer's own canvas.
+ */
+export function drawMockup(
+  renderer: MockupRenderer,
+  glCanvas: HTMLCanvasElement | OffscreenCanvas,
+  out: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  view: MockupView,
+  supersample = 2,
+) {
+  const k = Math.max(1, Math.min(supersample, renderer.maxSide / width, renderer.maxSide / height));
+  const w = Math.round(width * k);
+  const h = Math.round(height * k);
+  renderer.render(w, h, view);
+  out.imageSmoothingEnabled = true;
+  out.imageSmoothingQuality = "high";
+  out.drawImage(glCanvas, 0, 0, w, h, 0, 0, width, height);
+}
+
 /** The finished cover as a PNG file (the upload converts it to WebP). */
 export async function renderMockupFile(
   layers: MockupLayers,
@@ -439,12 +495,17 @@ export async function renderMockupFile(
   width = 2560,
   height = 1440,
 ): Promise<File> {
-  const canvas = document.createElement("canvas");
-  const renderer = createMockupRenderer(canvas);
+  const gl = document.createElement("canvas");
+  const renderer = createMockupRenderer(gl);
   try {
     renderer.setScene(layers);
     renderer.setShot(shot);
-    renderer.render(width, height, view);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("This browser can't finish the mockup.");
+    drawMockup(renderer, gl, g, width, height, view);
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not export the mockup."))), "image/png"),
     );

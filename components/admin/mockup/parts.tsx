@@ -119,6 +119,43 @@ export function useShot(url: string | null) {
   return { shot: shot && shot.url === url ? shot.bmp : null, error };
 }
 
+/**
+ * A video (an R2 URL or a local blob: URL) playing muted on a loop, for the
+ * live preview: its current frame is the screen's picture. R2 sends the CORS
+ * headers the admin and Studio need to draw it; another site's video would
+ * fail to draw (`error`).
+ */
+export function useVideoShot(url: string | null) {
+  const [state, setState] = useState<{ url: string; video: HTMLVideoElement } | null>(null);
+  const [error, setError] = useState<{ url: string; message: string } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const video = document.createElement("video");
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    let live = true;
+    const ready = () => {
+      if (!live) return;
+      setState({ url, video });
+      video.play().catch(() => {});
+    };
+    const failed = () => live && setError({ url, message: "The video could not be loaded for the preview." });
+    video.addEventListener("loadeddata", ready, { once: true });
+    video.addEventListener("error", failed, { once: true });
+    video.src = url;
+    return () => {
+      live = false;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [url]);
+  return { video: state && state.url === url ? state.video : null, error: error && error.url === url ? error.message : null };
+}
+
 /** A scene's full images, loaded when it is picked. */
 export function useLayers(mockup: LoadedMockup | null) {
   const [state, setState] = useState<{ id: string; layers: MockupLayers } | null>(null);
@@ -146,6 +183,7 @@ export function MockupPreview({
   shot,
   view,
   originalUrl,
+  originalIsVideo = false,
   message,
   size,
   children,
@@ -156,6 +194,8 @@ export function MockupPreview({
   view: MockupView | null;
   /** Shown instead of a mockup ("Original screenshot" picked). */
   originalUrl?: string | null;
+  /** The original is a video (shown playing instead of a picture). */
+  originalIsVideo?: boolean;
   message: string;
   /** The picture's shape in px (the Studio's post shapes). Missing: the 16:9 listing cover. */
   size?: { width: number; height: number };
@@ -185,16 +225,35 @@ export function MockupPreview({
   useEffect(() => {
     const r = renderer.current;
     if (!r || !layers || !shot || !view) return;
-    const frame = requestAnimationFrame(() => {
+    const draw = (keepFill: boolean) => {
       try {
-        r.setShot(shot);
+        r.setShot(shot, { keepFill });
         r.setScene(layers);
         r.render(width, height, view);
         setDrawn(true);
+        return true;
       } catch (err) {
         setProblem((err as Error).message);
+        return false;
       }
-    });
+    };
+    // A playing video: every new frame is drawn into the scene (the bottom colour comes from its first one).
+    if (shot instanceof HTMLVideoElement) {
+      let raf = 0;
+      let last = -1;
+      let drawnOnce = false;
+      const tick = () => {
+        if (shot.readyState >= 2 && shot.currentTime !== last) {
+          last = shot.currentTime;
+          if (!draw(drawnOnce)) return;
+          drawnOnce = true;
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
+    const frame = requestAnimationFrame(() => draw(false));
     return () => cancelAnimationFrame(frame);
   }, [layers, shot, view, width, height]);
 
@@ -210,7 +269,12 @@ export function MockupPreview({
           style={{ opacity: showCanvas ? 1 : 0 }}
           aria-label="Mockup preview"
         />
-        {originalUrl && <img src={originalUrl} alt="Original screenshot" className="absolute inset-0 size-full object-contain" />}
+        {originalUrl &&
+          (originalIsVideo ? (
+            <video src={originalUrl} muted loop autoPlay playsInline className="absolute inset-0 size-full object-contain" aria-label="Original video" />
+          ) : (
+            <img src={originalUrl} alt="Original screenshot" className="absolute inset-0 size-full object-contain" />
+          ))}
         {!originalUrl && !showCanvas && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm" style={{ color: FRAME_INK }}>
             {message}

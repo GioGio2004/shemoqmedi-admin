@@ -261,7 +261,13 @@ export const socialVideoUploadUrl = action({
   },
 });
 
-/** Admin: record an uploaded post video (its size and length, for the story check); returns its id and public URL. */
+/**
+ * Admin: record an uploaded post video (its size and length, for the story
+ * check); returns its id and public URL. A video the Studio put in a scene
+ * also sends `source` (the URL of the video it was made from) and `mockup`
+ * (the scene settings): kept when we hold that source video, so it can be
+ * opened and changed again.
+ */
 export const registerSocialVideo = mutation({
   args: {
     key: v.string(),
@@ -269,9 +275,11 @@ export const registerSocialVideo = mutation({
     width: v.optional(v.number()),
     height: v.optional(v.number()),
     durationSec: v.optional(v.number()),
+    source: v.optional(v.string()),
+    mockup: v.optional(vMockup),
   },
   returns: v.object({ mediaId: v.id("media"), url: v.string() }),
-  handler: async (ctx, { key, size, width, height, durationSec }) => {
+  handler: async (ctx, { key, size, width, height, durationSec, source, mockup }) => {
     const user = await requireAdmin(ctx);
     if (!R2_SOCIAL_KEY.test(key) || !key.startsWith(`${SOCIAL_VIDEO_FOLDER}/`) || !key.endsWith(".mp4")) throw new ConvexError("That is not a post video upload.");
     if (!(size > 0) || size > SOCIAL_VIDEO_MAX_BYTES) throw new ConvexError("A post video must be an MP4 of 100 MB or less.");
@@ -282,6 +290,8 @@ export const registerSocialVideo = mutation({
       .withIndex("by_fileId", (q) => q.eq("fileId", key))
       .first();
     if (existing) return { mediaId: existing._id, url };
+    const sourceRow = source && mockup ? await rowByUrl(ctx, source) : null;
+    const recipe = sourceRow && sourceRow.kind === "video" ? { mockupOf: sourceRow._id, mockup } : {};
     const mediaId = await ctx.db.insert("media", {
       store: "r2",
       fileId: key,
@@ -293,6 +303,7 @@ export const registerSocialVideo = mutation({
       width,
       height,
       durationSec: cleanDuration(durationSec),
+      ...recipe,
       uploadedBy: user._id,
       createdAt: Date.now(),
     });

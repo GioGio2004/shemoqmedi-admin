@@ -294,7 +294,7 @@ describe("publishing", () => {
 
     // Facebook: unpublished photos, then one feed post with attached_media.
     const photos = find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos");
-    expect(photos.map(form)).toEqual([1, 2, 3].map((i) => ({ url: `${SHOT(i)}?tr=f-jpg`, published: "false" })));
+    expect(photos.map(form)).toEqual([1, 2, 3].map((i) => ({ url: `${SHOT(i)}?tr=f-jpg%2Cq-95`, published: "false" })));
     const [feed] = find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/feed");
     const ids = photos.map((_, i) => JSON.parse(form(feed)[`attached_media[${i}]`]).media_fbid);
     expect(ids).toHaveLength(3);
@@ -303,14 +303,14 @@ describe("publishing", () => {
 
     // Instagram: children, a CAROUSEL container, media_publish.
     const ig = find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media").map(form);
-    expect(ig.slice(0, 3)).toEqual([1, 2, 3].map((i) => ({ image_url: `${SHOT(i)}?tr=f-jpg`, is_carousel_item: "true" })));
+    expect(ig.slice(0, 3)).toEqual([1, 2, 3].map((i) => ({ image_url: `${SHOT(i)}?tr=f-jpg%2Cq-95`, is_carousel_item: "true" })));
     expect(ig[3]).toMatchObject({ media_type: "CAROUSEL", caption: "IG caption" });
     expect(ig[3].children.split(",")).toHaveLength(3);
     expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media_publish")[0]).creation_id).toMatch(/^C\d+$/);
 
     // Threads: children, CAROUSEL with the text, threads_publish.
     const th = find(fake, "POST", "graph.threads.net", "/v1.0/TH1/threads").map(form);
-    expect(th.slice(0, 3).every((f) => f.media_type === "IMAGE" && f.is_carousel_item === "true" && f.image_url.endsWith("?tr=f-jpg"))).toBe(true);
+    expect(th.slice(0, 3).every((f) => f.media_type === "IMAGE" && f.is_carousel_item === "true" && f.image_url.endsWith("?tr=f-jpg%2Cq-95"))).toBe(true);
     expect(th[3]).toMatchObject({ media_type: "CAROUSEL", text: "Threads caption #webdesign" });
     expect(find(fake, "POST", "graph.threads.net", "/v1.0/TH1/threads_publish")).toHaveLength(1);
 
@@ -328,7 +328,7 @@ describe("publishing", () => {
     });
     expect(JSON.parse(li.body).content.multiImage.images).toHaveLength(3);
     // The images LinkedIn got were the JPEG renditions.
-    expect(find(fake, "GET", "ik.imagekit.io", /./).every((c) => c.url.searchParams.get("tr") === "f-jpg")).toBe(true);
+    expect(find(fake, "GET", "ik.imagekit.io", /./).every((c) => c.url.searchParams.get("tr") === "f-jpg,q-95")).toBe(true);
   });
 
   it("one image, and per-network media (the hook slide for Threads)", async () => {
@@ -342,12 +342,12 @@ describe("publishing", () => {
     await env.t.mutation(api.mcp.updatePost, { token: env.token, id, media: [{ kind: "image", url: SHOT(1) }] });
     expect(await publishNow(env, id)).toMatchObject({ status: "sent" });
     // Page Photos: the text goes in `caption` (`message` is deprecated on /photos).
-    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0])).toEqual({ url: `${SHOT(1)}?tr=f-jpg`, caption: "FB caption" });
+    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0])).toEqual({ url: `${SHOT(1)}?tr=f-jpg%2Cq-95`, caption: "FB caption" });
     expect(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/feed")).toHaveLength(0);
-    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media")[0])).toEqual({ image_url: `${SHOT(1)}?tr=f-jpg`, caption: "IG caption" });
+    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media")[0])).toEqual({ image_url: `${SHOT(1)}?tr=f-jpg%2Cq-95`, caption: "IG caption" });
     expect(form(find(fake, "POST", "graph.threads.net", "/v1.0/TH1/threads")[0])).toEqual({
       media_type: "IMAGE",
-      image_url: `${SHOT(1)}?tr=f-jpg`,
+      image_url: `${SHOT(1)}?tr=f-jpg%2Cq-95`,
       text: "Threads caption #webdesign",
     });
     expect(JSON.parse(find(fake, "POST", "api.linkedin.com", "/rest/posts")[0].body).content).toEqual({ media: { id: expect.stringMatching(/^urn:li:image:/) } });
@@ -361,7 +361,7 @@ describe("publishing", () => {
     ]);
     expect(await publishNow(env, id2)).toMatchObject({ status: "sent" });
     expect(find(fake2, "POST", "graph.threads.net", "/v1.0/TH1/threads").map(form)).toEqual([
-      { media_type: "IMAGE", image_url: `${SHOT(1)}?tr=f-jpg`, text: "Hook" },
+      { media_type: "IMAGE", image_url: `${SHOT(1)}?tr=f-jpg%2Cq-95`, text: "Hook" },
     ]);
     expect(find(fake2, "POST", "graph.facebook.com", "/v26.0/IG1/media").map(form).at(-1)).toMatchObject({ media_type: "CAROUSEL" });
   });
@@ -413,10 +413,10 @@ describe("publishing", () => {
 
   it("converts ImageKit images to JPEG, leaves other URLs alone", () => {
     vi.stubEnv("IMAGEKIT_URL_ENDPOINT", IK);
-    expect(jpegUrl(SHOT(1))).toBe(`${SHOT(1)}?tr=f-jpg`);
-    expect(jpegUrl(`${SHOT(1)}?tr=w-1080`)).toBe(`${SHOT(1)}?tr=w-1080%3Af-jpg`);
-    expect(decodeURIComponent(jpegUrl(`${SHOT(1)}?tr=w-1080`))).toBe(`${SHOT(1)}?tr=w-1080:f-jpg`);
-    expect(jpegUrl(`${SHOT(1)}?tr=f-jpg`)).toBe(`${SHOT(1)}?tr=f-jpg`);
+    expect(jpegUrl(SHOT(1))).toBe(`${SHOT(1)}?tr=f-jpg%2Cq-95`);
+    expect(jpegUrl(`${SHOT(1)}?tr=w-1080`)).toBe(`${SHOT(1)}?tr=w-1080%3Af-jpg%2Cq-95`);
+    expect(decodeURIComponent(jpegUrl(`${SHOT(1)}?tr=w-1080`))).toBe(`${SHOT(1)}?tr=w-1080:f-jpg,q-95`);
+    expect(jpegUrl(`${SHOT(1)}?tr=f-jpg%2Cq-95`)).toBe(`${SHOT(1)}?tr=f-jpg%2Cq-95`);
     expect(jpegUrl("https://cdn.example/a.png")).toBe("https://cdn.example/a.png");
   });
 
@@ -744,7 +744,7 @@ describe("Facebook photo text", () => {
   it("a single photo sends its text as caption, a multi-photo or text post as message", async () => {
     const fake = fakeNetworks();
     await publishFacebook(draft("One photo", [{ kind: "image", url: SHOT(1) }]), META, "PAGE1");
-    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0])).toEqual({ url: `${SHOT(1)}?tr=f-jpg`, caption: "One photo" });
+    expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0])).toEqual({ url: `${SHOT(1)}?tr=f-jpg%2Cq-95`, caption: "One photo" });
     await publishFacebook(draft("Two photos", [{ kind: "image", url: SHOT(1) }, { kind: "image", url: SHOT(2) }]), META, "PAGE1");
     expect(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/feed")[0]).message).toBe("Two photos");
     expect(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos").slice(1).every((c) => !("message" in form(c)) && !("caption" in form(c)))).toBe(true);
@@ -767,8 +767,8 @@ describe("Instagram aspect ratio", () => {
     const id = await newPost(env, { instagram: "IG", facebook: "FB" }, [{ kind: "image", url: STORY }]);
     expect(await publishNow(env, id)).toMatchObject({ status: "sent" });
     const [single] = find(fake, "POST", "graph.facebook.com", "/v26.0/IG1/media").map(form);
-    expect(tr(single.image_url)).toBe("w-1080,h-1350,cm-pad_resize,bg-FFFFFF,f-jpg");
-    expect(tr(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0]).url)).toBe("f-jpg"); // Facebook gets it as it is
+    expect(tr(single.image_url)).toBe("w-1080,h-1350,cm-pad_resize,bg-FFFFFF,f-jpg,q-95");
+    expect(tr(form(find(fake, "POST", "graph.facebook.com", "/v26.0/PAGE1/photos")[0]).url)).toBe("f-jpg,q-95"); // Facebook gets it as it is
 
     // A carousel: the 4:5 slide as it is, the link graphic padded to 1080x566 (1.908:1).
     const fake2 = fakeNetworks();
@@ -778,7 +778,7 @@ describe("Instagram aspect ratio", () => {
     ]);
     expect(await publishNow(env, id2)).toMatchObject({ status: "sent" });
     const children = find(fake2, "POST", "graph.facebook.com", "/v26.0/IG1/media").map(form).filter((c) => c.is_carousel_item);
-    expect(children.map((c) => tr(c.image_url))).toEqual(["f-jpg", "w-1080,h-566,cm-pad_resize,bg-FFFFFF,f-jpg"]);
+    expect(children.map((c) => tr(c.image_url))).toEqual(["f-jpg,q-95", "w-1080,h-566,cm-pad_resize,bg-FFFFFF,f-jpg,q-95"]);
   });
 
   it("refuses at approval an image Instagram can't take and we can't pad", async () => {
@@ -794,11 +794,11 @@ describe("Instagram aspect ratio", () => {
   });
 
   it("instagramImageUrl keeps images in range and of unknown size, chains after other transforms", () => {
-    expect(instagramImageUrl({ url: SHOT(1) })).toBe(`${SHOT(1)}?tr=f-jpg`);
-    expect(instagramImageUrl({ url: SHOT(1), width: 1080, height: 1080 })).toBe(`${SHOT(1)}?tr=f-jpg`);
-    expect(instagramImageUrl({ url: SHOT(1), width: 1910, height: 1000 })).toBe(`${SHOT(1)}?tr=f-jpg`);
-    expect(tr(instagramImageUrl({ url: `${SHOT(1)}?tr=w-2000`, width: 1080, height: 1920 }))).toBe("w-2000:w-1080,h-1350,cm-pad_resize,bg-FFFFFF,f-jpg");
-    expect(tr(instagramImageUrl({ url: SHOT(1), width: 1200, height: 627 }))).toBe("w-1080,h-566,cm-pad_resize,bg-FFFFFF,f-jpg");
+    expect(instagramImageUrl({ url: SHOT(1) })).toBe(`${SHOT(1)}?tr=f-jpg%2Cq-95`);
+    expect(instagramImageUrl({ url: SHOT(1), width: 1080, height: 1080 })).toBe(`${SHOT(1)}?tr=f-jpg%2Cq-95`);
+    expect(instagramImageUrl({ url: SHOT(1), width: 1910, height: 1000 })).toBe(`${SHOT(1)}?tr=f-jpg%2Cq-95`);
+    expect(tr(instagramImageUrl({ url: `${SHOT(1)}?tr=w-2000`, width: 1080, height: 1920 }))).toBe("w-2000:w-1080,h-1350,cm-pad_resize,bg-FFFFFF,f-jpg,q-95");
+    expect(tr(instagramImageUrl({ url: SHOT(1), width: 1200, height: 627 }))).toBe("w-1080,h-566,cm-pad_resize,bg-FFFFFF,f-jpg,q-95");
     expect(1080 / 566).toBeLessThanOrEqual(1.91);
   });
 });

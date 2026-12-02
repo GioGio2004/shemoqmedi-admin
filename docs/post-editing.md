@@ -25,6 +25,10 @@ A post picture is one of:
   the browser with WebGL (`renderScenePicture`) in the post's shape;
 - either of the two **with the site's award badge** drawn on it.
 
+Pictures are rendered at twice their size and scaled down, with the texture
+detail level biased to the sharper mipmap (`drawMockup` in
+`lib/mockup/compose.ts`): small text on the screen stays crisp.
+
 Shapes (`SHAPES` in `lib/studio/postImage.ts`): portrait 4:5 (1440 × 1800),
 square (1440 × 1440), wide 16:9 (1920 × 1080), story 9:16 (1080 × 1920).
 
@@ -69,6 +73,17 @@ H.264 + AAC MP4 (at most 1920 px on its longer side, sound kept).
 `media.socialVideoUploadUrl({ name, size })` signs the upload
 (`social/uploads/<name>-video-<id>.mp4`), `media.registerSocialVideo` records
 it and returns its public URL. There is no video editor.
+
+A video can go in a scene too, with the badge: `renderSceneVideo`
+(`lib/mockup/video.ts`) decodes it with mediabunny, draws each frame into the
+scene with the same renderer as pictures, and encodes an H.264 MP4 (sound
+kept for posts) at `VIDEO_SIZES[shape]` (1080 × 1350, 1080 × 1080,
+1920 × 1080, 1080 × 1920), up to 180 s, with a bitrate that keeps it under
+100 MB. `media.registerSocialVideo` then takes `source` + `mockup` like
+`registerSocial` (the recipe is kept when the source is a video we hold).
+The source video is read from R2 in the browser: the bucket's CORS must allow
+GET from the Studio. Listing preview videos get the same tool in the admin
+(1920 × 1080, no sound, 60 s, 40 MB; `listings.applyMockup` on the video).
 
 ## 3. Create (`/create`, `/create?shape=story`)
 

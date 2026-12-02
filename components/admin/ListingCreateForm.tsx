@@ -26,6 +26,8 @@ import {
 } from "@/convex/lib/taxonomy";
 import { MediaPicker, VideoQualityPicker, useMediaUpload, useVideoQuality } from "./MediaUpload";
 import { PhotoStudio, type Photo } from "./PhotoStudio";
+import { VideoMockupStudio, useFinishedVideoUpload, type MockupSettings } from "./MockupStudio";
+import type { SceneVideo } from "@/lib/mockup/video";
 import { score } from "./format";
 import { OwnerSearch, type OwnerRef } from "./OwnerPicker";
 import { Select } from "./Select";
@@ -142,6 +144,15 @@ export function ListingCreateForm() {
   }
 
   const [video, setVideo] = useState<MediaState>(NO_MEDIA);
+  // The preview video put in a scene (made here, uploaded with its original at "Create listing").
+  const [videoMockup, setVideoMockup] = useState<{ file: File; video: SceneVideo; settings: MockupSettings } | null>(null);
+  // The scene tool is open on a local URL of the picked video (revoked when it closes).
+  const [videoStudio, setVideoStudio] = useState<string | null>(null);
+  const uploadFinished = useFinishedVideoUpload();
+  function closeVideoStudio() {
+    if (videoStudio) URL.revokeObjectURL(videoStudio);
+    setVideoStudio(null);
+  }
 
   const [status, setStatus] = useState<CreateStatus>("pending");
   const [votingEnds, setVotingEnds] = useState(() => toLocalInput(Date.now() + VOTING_DAYS * DAY_MS));
@@ -228,6 +239,12 @@ export function ListingCreateForm() {
       for (const [i, photo] of photos.slice(1).entries()) galleryIds.push(await place(photo, `screenshot-${i + 2}`));
       let videoId: Id<"media"> | undefined;
       if (video.file) videoId = await upload(video.file, "preview");
+      // The video in a scene goes up as it was made (already small enough), linked to its original.
+      if (videoId && videoMockup && videoMockup.file === video.file) {
+        const composite = await uploadFinished(videoMockup.video, { site: title, label: "preview-mockup" });
+        await linkMockup({ composite, original: videoId, mockup: videoMockup.settings });
+        videoId = composite;
+      }
 
       let votingEndsAt: number | undefined;
       if (status === "in_voting") votingEndsAt = fromLocalInput(votingEnds) ?? undefined;
@@ -732,9 +749,27 @@ export function ListingCreateForm() {
                 kind="video"
                 aspect="16 / 9"
                 file={video.file}
-                onChange={(file, err) => setVideo({ file, error: err })}
+                onChange={(file, err) => {
+                  setVideo({ file, error: err });
+                  setVideoMockup(null);
+                }}
               />
               <VideoQualityPicker value={videoQuality} onChange={setVideoQuality} disabled={busy} />
+              {video.file && !video.error && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  <button type="button" className="admin-text-link min-h-0" disabled={busy} onClick={() => video.file && setVideoStudio(URL.createObjectURL(video.file))}>
+                    {videoMockup ? "Edit the scene" : "Put in a scene"}
+                  </button>
+                  {videoMockup && (
+                    <>
+                      <span className="text-black/55">In a scene: it goes up as the preview video, the original is kept.</span>
+                      <button type="button" className="admin-text-link min-h-0" disabled={busy} onClick={() => setVideoMockup(null)}>
+                        Use it as it is
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               {video.error && <p role="alert" className="text-xs font-medium">{video.error}</p>}
             </div>
           </section>
@@ -760,6 +795,18 @@ export function ListingCreateForm() {
       </form>
       {photosOpen && (
         <PhotoStudio initial={photos} max={LIMITS.gallery + 1} onDone={setPhotos} onClose={() => setPhotosOpen(false)} />
+      )}
+      {videoStudio && video.file && (
+        <VideoMockupStudio
+          title={title.trim() || "New listing"}
+          sourceUrl={videoStudio}
+          initial={videoMockup?.file === video.file ? videoMockup.settings : null}
+          saveLabel="Use this video"
+          onSave={async (made, settings) => {
+            if (video.file) setVideoMockup({ file: video.file, video: made, settings });
+          }}
+          onClose={closeVideoStudio}
+        />
       )}
     </>
   );

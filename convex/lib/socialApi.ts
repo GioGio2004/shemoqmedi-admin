@@ -154,14 +154,18 @@ export function mediaFor<T extends { networks?: readonly string[] }>(media: T[],
 /**
  * A URL Meta, Threads and LinkedIn can read as JPEG. Screenshots are WebP on
  * ImageKit (IMAGEKIT_URL_ENDPOINT), which none of them accept everywhere, so
- * ImageKit URLs get the f-jpg format transform. Other URLs are used as they are.
+ * ImageKit URLs get the f-jpg format transform, at quality 95 (ImageKit's
+ * default quality softens small text, and the networks compress again).
+ * Other URLs are used as they are.
  */
+export const JPEG_TRANSFORM = "f-jpg,q-95";
+
 export function jpegUrl(url: string) {
   const parsed = imagekitUrl(url);
   if (!parsed) return url;
   const tr = parsed.searchParams.get("tr");
   if (tr && /(^|[,:])f-jpg($|[,:])/.test(tr)) return url;
-  parsed.searchParams.set("tr", tr ? `${tr}:f-jpg` : "f-jpg");
+  parsed.searchParams.set("tr", tr ? `${tr}:${JPEG_TRANSFORM}` : JPEG_TRANSFORM);
   return parsed.toString();
 }
 
@@ -208,7 +212,7 @@ export function instagramImageUrl(item: Pick<MediaItem, "url" | "width" | "heigh
   }
   const box = ratio < IG_MIN_RATIO ? "w-1080,h-1350" : "w-1080,h-566";
   const tr = parsed.searchParams.get("tr");
-  const pad = `${box},cm-pad_resize,bg-FFFFFF,f-jpg`;
+  const pad = `${box},cm-pad_resize,bg-FFFFFF,${JPEG_TRANSFORM}`;
   parsed.searchParams.set("tr", tr ? `${tr}:${pad}` : pad);
   return parsed.toString();
 }
