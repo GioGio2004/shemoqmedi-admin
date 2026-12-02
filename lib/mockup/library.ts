@@ -188,7 +188,7 @@ export function placeholderShot(recipe: MockupRecipe): OffscreenCanvas {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `600 ${Math.round(unit / 9)}px Inter, "Helvetica Neue", Arial, sans-serif`;
-  ctx.fillText("Your screenshot", w / 2, h / 2 - unit / 12);
+  ctx.fillText(isCardScene(recipe) ? "Your card design" : "Your screenshot", w / 2, h / 2 - unit / 12);
   ctx.font = `500 ${Math.round(unit / 17)}px Inter, "Helvetica Neue", Arial, sans-serif`;
   ctx.fillText(best.size, w / 2, h / 2 + unit / 14);
   ctx.fillStyle = "rgba(10, 10, 10, 0.6)";
@@ -197,7 +197,10 @@ export function placeholderShot(recipe: MockupRecipe): OffscreenCanvas {
   return canvas;
 }
 
-/** A ratio people know: 16:9, 16:10, A-size (1:1.41), phone, or the plain number. */
+/** The shape of a 3.5 x 2 in business card, the print size the card scenes use. */
+const CARD = 3.5 / 2;
+
+/** A ratio people know: 16:9, 16:10, A-size (1:1.41), phone, business card, or the plain number. */
 function ratioName(r: number) {
   const known: [number, string][] = [
     [16 / 9, "16:9"],
@@ -206,9 +209,17 @@ function ratioName(r: number) {
     [Math.SQRT2, "A-size landscape"],
     [1 / Math.SQRT2, "A-size portrait"],
     [9 / 19.5, "phone"],
+    [CARD, "business card 3.5 × 2"],
   ];
-  const hit = known.find(([v]) => Math.abs(r - v) / v < 0.04);
+  // The closest known shape within 4 %: 1.75 is a card, not 16:9.
+  const err = (v: number) => Math.abs(r - v) / v;
+  const hit = known.filter(([v]) => err(v) < 0.04).sort((a, b) => err(a[0]) - err(b[0]))[0];
   return hit ? hit[1] : r >= 1 ? `${r.toFixed(2)}:1` : `1:${(1 / r).toFixed(2)}`;
+}
+
+/** Business card scenes take a card design (a logo, a studio's card), not a screenshot. */
+export function isCardScene(recipe: MockupRecipe) {
+  return recipe.id.startsWith("card-");
 }
 
 /**
