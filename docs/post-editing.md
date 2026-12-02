@@ -29,8 +29,13 @@ Pictures are rendered at twice their size and scaled down, with the texture
 detail level biased to the sharper mipmap (`drawMockup` in
 `lib/mockup/compose.ts`): small text on the screen stays crisp.
 
-Shapes (`SHAPES` in `lib/studio/postImage.ts`): portrait 4:5 (1440 × 1800),
-square (1440 × 1440), wide 16:9 (1920 × 1080), story 9:16 (1080 × 1920).
+Shapes (`SHAPES` in `lib/studio/postImage.ts`), each with where it works
+best (shown on the shape cards, `components/studio/create/ShapePicker.tsx`):
+portrait 4:5 (1440 × 1800; Instagram, Facebook, LinkedIn: best for the feed
+and LinkedIn), square (1440 × 1440; every network), vertical 9:16 (1080 ×
+1920; Reels, TikTok, Shorts, LinkedIn video: best for videos; Instagram pads a
+9:16 feed picture to 4:5), wide 16:9 (1920 × 1080; YouTube, X, websites),
+story 9:16 (1080 × 1920; the Story placement only).
 
 The scenes are read from the mockup folder on the computer (File System
 Access API) and never uploaded: the mockups-design.com licence forbids
@@ -64,6 +69,12 @@ a share of the picture's width, a margin of 4.5% of the shorter side.
 `media.recentSocial({ limit? })` lists the Studio's pictures newest first,
 each with `mockup` (null or `{ sourceUrl, settings }`), never a mockup's
 source.
+
+Device scenes have a **screen edge colour** besides the device colour: the
+band of glass or frame around the screen (`recipe.bezel`, measured by
+`cover-studio/bezel.py`: its own colour and its width past the screen on each
+side). The renderer swaps that colour and keeps the light on it; it is stored
+as `bezel` in the mockup settings.
 
 ## 2. Videos
 
@@ -133,7 +144,17 @@ puts its screenshot back), Replace, Move, Remove, **Add pictures**
 (`PickSheet.tsx`: the listing's, recent Studio pictures, an upload) and
 **Upload video**.
 
-## 5. Deleting a post
+## 5. Downloading
+
+The post sheet has **Download** under the pictures (every picture and video
+of the post), and the picture view has a download button for the one on
+screen (`lib/studio/download.ts`). The original files are fetched (ImageKit
+and R2 allow CORS from the Studio) and saved: on a phone through the share
+sheet (Save to Photos), on a computer as downloads named after the post. A
+file that can't be fetched opens in a new tab. This is how posts reach
+networks the Studio does not publish to (LinkedIn, TikTok).
+
+## 6. Deleting a post
 
 `social.remove({ id })` (the post sheet's "Delete post") deletes a post of any
 status for good, except while it is being published. A scheduled publish is
@@ -141,7 +162,7 @@ cancelled. What already went out stays on the networks; its files stay
 stored. A deleted new-listing or award post is remembered in `socialDeleted`,
 so the queueing jobs do not make it again. The connector cannot delete.
 
-## 6. The Claude connector
+## 7. The Claude connector
 
 `get_post` returns the post with `mediaDetails`; `update_post` follows the
 same media rules as `social.update` (no `baseMedia`). `list_media` and

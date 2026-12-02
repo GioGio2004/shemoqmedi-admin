@@ -55,6 +55,12 @@ export type MockupRecipe = {
   /** Scenes with a coloured object that can be repainted: what to call it, and its own colour. */
   tint?: { label: string; ref: string } | null;
   /**
+   * Device scenes: the screen's edge (bezel), measured by
+   * cover-studio/bezel.py: its own colour, and how far it reaches past the
+   * screen on each side in the screen's own px [left, top, right, bottom].
+   */
+  bezel?: { ref: string; margin: [number, number, number, number] } | null;
+  /**
    * The flat background reaches all four edges of the photo, so the scene can
    * be drawn smaller than the picture (the Studio's taller post shapes): the
    * renderer repeats the edge pixels, which is seamless only there.
@@ -89,6 +95,8 @@ export type MockupView = {
   bg?: string;
   /** Colour of the scene's coloured object (device, stand), "#rrggbb". Missing = its own. */
   tint?: string;
+  /** Colour of the screen's edge (bezel), "#rrggbb". Missing = its own. */
+  bezel?: string;
 };
 
 export type MockupLayers = {
@@ -179,6 +187,11 @@ uniform vec3 uBg;
 uniform int uHasTint;
 uniform vec3 uTint;
 uniform float uTintRef;       // luminance of the object's own colour
+uniform int uHasBezel;
+uniform vec3 uBezel;          // the chosen screen-edge colour
+uniform vec3 uBezelRef;       // the screen edge's own colour
+uniform vec4 uBezelMargin;    // how far it reaches past the screen: left, top, right, bottom (inner px)
+uniform float uBezelSnap;     // about 3 scene px, in inner px: the screen's own soft edge
 uniform sampler2D uScreenK;   // S, inside uScreenBox
 uniform vec4 uScreenBox;
 uniform sampler2D uShot;
@@ -227,6 +240,8 @@ void main() {
   vec3 b = uHasBg == 1 ? texture(uBgK, suv, uSceneBias).rgb : vec3(0.0);
   // The scene without its background (below 0 where a shadow burns the background).
   vec3 dev = w - b;
+  vec2 si = toInner(uScreen, s);
+  float paint = 0.0;
   if (uHasTint == 1) {
     // Repaint what is coloured: its saturation says how much paint, its luminance keeps the shading.
     vec3 d = max(dev, 0.0);
@@ -236,12 +251,34 @@ void main() {
     float y = dot(d, vec3(0.2126, 0.7152, 0.0722));
     // Coloured for real, not image noise on a near-neutral pixel: the colour
     // difference itself must be visible, not only large next to a small value.
-    float paint = smoothstep(0.05, 0.14, sat) * smoothstep(0.03, 0.07, mx - mn);
+    paint = smoothstep(0.05, 0.14, sat) * smoothstep(0.03, 0.07, mx - mn);
     dev = mix(dev, uTint * (y / uTintRef), paint);
   }
+  if (uHasBezel == 1) {
+    // The screen's edge: the band just outside the screen, as far as it was
+    // measured, where the colour is still the edge's own (not the chin, the
+    // lid or the background). The new colour replaces the old one and keeps
+    // the light on it (highlights, the camera dot, soft edges).
+    float px = max(max(length(dFdx(si)), length(dFdy(si))), 1e-4);
+    vec4 m = uBezelMargin;
+    float eOut = min(min(si.x + m.x, uInner.x + m.z - si.x), min(si.y + m.y, uInner.y + m.w - si.y));
+    float eIn = min(min(si.x, uInner.x - si.x), min(si.y, uInner.y - si.y));
+    float band = clamp(eOut / px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(uBezelSnap, 2.0 * uBezelSnap, eIn));
+    // Where the screen shows, the screenshot replaces the white of W: only the
+    // rest of the pixel is edge. This also takes the screen's own soft rim,
+    // which would otherwise stay a light line against a dark edge.
+    vec2 kuv0 = (s - uScreenBox.xy) / (uScreenBox.zw - uScreenBox.xy);
+    float sk = all(greaterThanEqual(kuv0, vec2(0.0))) && all(lessThanEqual(kuv0, vec2(1.0)))
+      ? dot(texture(uScreenK, kuv0, uSceneBias).rgb, vec3(1.0 / 3.0)) : 0.0;
+    // How much of the pixel is device (the rest is background, already taken out of dev).
+    float a = uHasBg == 1 ? clamp(1.0 - (b.r + b.g + b.b) / 3.0, 0.0, 1.0) : 1.0;
+    vec3 own = a > 0.02 ? max(dev, 0.0) / a : vec3(0.0);
+    vec3 diff = abs(own - uBezelRef);
+    // Still the edge's own colour; right at the screen it always is (the rim blends both).
+    float like = max(1.0 - smoothstep(0.1, 0.2, max(diff.r, max(diff.g, diff.b))), 1.0 - smoothstep(uBezelSnap, 2.0 * uBezelSnap, abs(eIn)));
+    dev += a * (uBezel - uBezelRef) * band * (1.0 - sk) * like * (1.0 - paint);
+  }
   vec3 c = clamp(dev + b * uBg, 0.0, 1.0);
-
-  vec2 si = toInner(uScreen, s);
 
   // The screen's light on the room (stage screens), never on the screen itself.
   if (uSpillCount > 0) {
@@ -422,6 +459,15 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       gl.uniform1i(U("uHasTint"), tint ? 1 : 0);
       gl.uniform3f(U("uTint"), ...(tint ?? [1, 1, 1]));
       gl.uniform1f(U("uTintRef"), tintRef ? Math.max(0.05, 0.2126 * tintRef[0] + 0.7152 * tintRef[1] + 0.0722 * tintRef[2]) : 1);
+      const bezelRef = r.bezel ? parseHex(r.bezel.ref) : null;
+      const bezel = bezelRef ? parseHex(view.bezel) : null;
+      gl.uniform1i(U("uHasBezel"), bezel ? 1 : 0);
+      gl.uniform3f(U("uBezel"), ...(bezel ?? [1, 1, 1]));
+      gl.uniform3f(U("uBezelRef"), ...(bezelRef ?? [1, 1, 1]));
+      gl.uniform4f(U("uBezelMargin"), ...(r.bezel?.margin ?? [0, 0, 0, 0]));
+      // Scene px per screen px, from the screen's top edge.
+      const perInner = Math.hypot(r.quad[2] - r.quad[0], r.quad[3] - r.quad[1]) / r.inner[0];
+      gl.uniform1f(U("uBezelSnap"), 3 / Math.max(perInner, 1e-3));
       gl.uniform4f(U("uScreenBox"), ...r.screenBox);
       gl.uniform2f(U("uShotSize"), shotSize[0], shotSize[1]);
       gl.uniform2f(U("uInner"), r.inner[0], r.inner[1]);

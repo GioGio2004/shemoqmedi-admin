@@ -14,7 +14,7 @@ import { captionedNetworks, captionsFit, captionsForSave, NETWORK_LABEL, type Ca
 import { draftCaptions, storyCaption, type DraftFacts } from "@/lib/studio/drafts";
 import { createDraftStore } from "@/lib/studio/persist";
 import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
-import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
 import { POST_VIDEO_MAX_BYTES, uploadPostVideo } from "@/lib/studio/postVideo";
 import { formatTbilisi } from "@/lib/studio/time";
 import { useAmbient } from "../Ambient";
@@ -28,6 +28,7 @@ import { uploadDeviceImage, uploadMadePicture, uploadMadeVideo } from "../queue/
 import { TimeSheet } from "../TimeSheet";
 import { ConfirmSheet, PageHead, Segmented } from "../ui";
 import { BadgeControls, PLAIN_LOOK, PicturePreview, SceneFields, startView, type Look } from "./PictureEditor";
+import { ShapePicker } from "./ShapePicker";
 import { SitePicker } from "./SitePicker";
 
 // Create: a new post, top to bottom. The site it is about (optional) → its
@@ -478,17 +479,8 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
               { value: "story", label: "Story" },
             ]}
           />
-          {!story && (
-            <Segmented
-              kind="radio"
-              size="sm"
-              label="Shape of the scene pictures and videos"
-              value={shape}
-              onChange={pickShape}
-              options={FEED_SHAPES.map((s) => ({ value: s, label: `${SHAPES[s].label} ${SHAPES[s].ratio}` }))}
-            />
-          )}
         </div>
+        {!story && <ShapePicker value={shape} onChange={pickShape} />}
         <p className="st-note">{story ? "A story is one 9:16 picture or video, for Instagram and Facebook." : `${SHAPES[shape].hint}. Scene pictures and videos are made in this shape; files used as they are keep their own.`}</p>
 
         {items.length > 0 && (

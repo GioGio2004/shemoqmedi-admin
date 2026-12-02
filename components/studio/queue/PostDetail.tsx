@@ -8,7 +8,9 @@ import { NETWORKS, NETWORK_LABEL, captionsFit, type Network } from "@/lib/studio
 import { KIND_LABEL } from "@/lib/studio/queue";
 import { formatTbilisi, relativeTime } from "@/lib/studio/time";
 import { CaptionEditor, StoryNetworks } from "../CaptionEditor";
-import { AlertIcon, CheckIcon, ClockIcon, ExternalIcon, TrashIcon } from "../icons";
+import { showAlert, showError } from "@/components/admin/Alerts";
+import { downloadMedia } from "@/lib/studio/download";
+import { AlertIcon, CheckIcon, ClockIcon, DownloadIcon, ExternalIcon, TrashIcon } from "../icons";
 import { Lightbox } from "../Lightbox";
 import { reducedMotion, springs } from "../liquid";
 import { Segmented, SheetError, Sheet, Switch } from "../ui";
@@ -137,6 +139,7 @@ function DetailSheet({ post, detail, open, onClose, onDeleted, now, channels, fr
                 onOpen={(index, el) => setViewer({ index, el })}
               />
             )}
+            {post.media.length > 0 && <DownloadButton media={post.media} title={title} />}
             <When post={post} status={key} c={c} now={now} dirty={dirty} />
           </div>
 
@@ -253,6 +256,46 @@ function DetailSheet({ post, detail, open, onClose, onDeleted, now, channels, fr
         />
       )}
     </>
+  );
+}
+
+/** Saves every picture and video of the post (to post it by hand, or keep it). */
+function DownloadButton({ media, title }: { media: readonly { url: string; kind?: "image" | "video" | null }[]; title: string }) {
+  const [busy, setBusy] = useState(false);
+  const videos = media.filter((m) => m.kind === "video").length;
+  const what =
+    media.length === 1
+      ? videos
+        ? "Download video"
+        : "Download picture"
+      : videos === media.length
+        ? `Download ${media.length} videos`
+        : videos
+          ? `Download all ${media.length}`
+          : `Download ${media.length} pictures`;
+  return (
+    <div className="st-queue-dl">
+      <button
+        type="button"
+        className="st-btn st-btn-ghost st-btn-sm"
+        disabled={busy}
+        data-busy={busy || undefined}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const how = await downloadMedia(media, title);
+            if (how === "saved") showAlert(media.length > 1 ? "Downloaded. Your browser may ask once to allow several files." : "Downloaded.", "success");
+            if (how === "opened") showAlert("Opened in new tabs: save them from there.", "success");
+          } catch (err) {
+            showError(err);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DownloadIcon size={17} /> {busy ? "Preparing…" : what}
+      </button>
+    </div>
   );
 }
 

@@ -1051,20 +1051,22 @@ describe("postImage: shapes and the award badge", () => {
     // The same shapes the server stores on a mockup (convex/lib/mockup.ts vMockupFormat).
     expect(formats).toEqual(vMockupFormat.members.map((m) => m.value).sort());
     for (const format of formats) {
-      const { ratio, width, height, label, hint } = SHAPES[format];
+      const { ratio, width, height, label, hint, where } = SHAPES[format];
       const [a, b] = ratio.split(":").map(Number);
       expect(width / height, format).toBeCloseTo(a / b, 10);
       expect(width, format).toBeLessThanOrEqual(SOCIAL_MAX_WIDTH);
       expect(height, format).toBeLessThanOrEqual(SOCIAL_MAX_HEIGHT);
-      expect(label && hint, format).toBeTruthy();
+      expect(label && hint && where, format).toBeTruthy();
     }
-    expect(Object.fromEntries(formats.map((f) => [f, SHAPES[f].ratio]))).toEqual({ portrait: "4:5", square: "1:1", story: "9:16", wide: "16:9" });
+    expect(Object.fromEntries(formats.map((f) => [f, SHAPES[f].ratio]))).toEqual({ portrait: "4:5", square: "1:1", story: "9:16", vertical: "9:16", wide: "16:9" });
     expect([SHAPES.portrait.width, SHAPES.portrait.height]).toEqual([1440, 1800]);
     expect([SHAPES.wide.width, SHAPES.wide.height]).toEqual([1920, 1080]);
 
-    // A feed post: every shape is inside Instagram's 4:5 to 1.91:1 (nothing is padded); a story is only ever 9:16.
-    expect(FEED_SHAPES).toEqual(["portrait", "square", "wide"]);
-    for (const format of FEED_SHAPES) {
+    // A feed post: every shape but Vertical is inside Instagram's 4:5 to 1.91:1 (nothing is padded);
+    // Vertical is 9:16 for Reels, TikTok, Shorts and downloads (Instagram pads such a picture to 4:5).
+    expect(FEED_SHAPES).toEqual(["portrait", "square", "vertical", "wide"]);
+    expect(SHAPES.vertical.width / SHAPES.vertical.height).toBe(STORY_RATIO);
+    for (const format of FEED_SHAPES.filter((f) => f !== "vertical")) {
       const r = SHAPES[format].width / SHAPES[format].height;
       expect(r, format).toBeGreaterThanOrEqual(IG_MIN_RATIO);
       expect(r, format).toBeLessThanOrEqual(IG_MAX_RATIO);

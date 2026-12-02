@@ -3,7 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { lockScroll, unlockScroll, useStudioPortal } from "./chrome";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExternalIcon } from "./icons";
+import { downloadMedia } from "@/lib/studio/download";
+import { showAlert, showError } from "@/components/admin/Alerts";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon, ExternalIcon } from "./icons";
 import { clamp, reducedMotion, springs, tween } from "./liquid";
 import { ikUrl, isVideoUrl } from "./media";
 
@@ -65,6 +67,7 @@ export function Lightbox({
   const [index, setIndex] = useState(() => clamp(start, 0, Math.max(0, n - 1)));
   const [bare, setBare] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const bg = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -565,6 +568,29 @@ export function Lightbox({
           </span>
         ) : (
           <span className="st-lb-count" style={{ visibility: "hidden" }} aria-hidden="true" />
+        )}
+        {item && (
+          <button
+            type="button"
+            className="st-lb-btn lq"
+            disabled={saving}
+            aria-busy={saving || undefined}
+            aria-label={item.kind === "video" || (!item.kind && isVideoUrl(item.url)) ? "Download this video" : "Download this picture"}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                const how = await downloadMedia([{ url: item.url, kind: item.kind ?? (isVideoUrl(item.url) ? "video" : "image") }], `${label ?? "shemoqmedi"}-${index + 1}`);
+                if (how === "saved") showAlert("Downloaded.", "success");
+                if (how === "opened") showAlert("Opened in a new tab: save it from there.", "success");
+              } catch (err) {
+                showError(err);
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <DownloadIcon size={20} />
+          </button>
         )}
         {item && (
           <a className="st-lb-btn lq" href={item.url} target="_blank" rel="noopener noreferrer" aria-label="Open the original">

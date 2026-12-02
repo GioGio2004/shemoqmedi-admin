@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 
-/** A post picture's shape (Studio). A listing cover has none: it is always 16:9. */
-export const vMockupFormat = v.union(v.literal("portrait"), v.literal("square"), v.literal("story"), v.literal("wide"));
+/** A post picture's shape (Studio). "vertical" is a 9:16 feed post (Reels, TikTok, Shorts); "story" a 9:16 story. A listing cover has none: it is always 16:9. */
+export const vMockupFormat = v.union(v.literal("portrait"), v.literal("square"), v.literal("story"), v.literal("wide"), v.literal("vertical"));
 
 /** The award badge drawn on a post picture (Studio): the storefront's badge art for that award. */
 export const vMockupBadge = v.object({
@@ -41,6 +41,8 @@ export const vMockup = v.object({
   bg: v.optional(v.string()),
   /** Colour of the scene's coloured object (device, poster stand), "#rrggbb". Absent: its own colour. */
   tint: v.optional(v.string()),
+  /** Colour of the screen's edge (bezel) on device scenes, "#rrggbb". Absent: its own colour. */
+  bezel: v.optional(v.string()),
   /** Post pictures and videos: the shape it was rendered in. Absent: a 16:9 listing cover or preview video. */
   format: v.optional(vMockupFormat),
   /** Post pictures: the award badge on it. */

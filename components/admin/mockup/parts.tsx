@@ -33,6 +33,8 @@ const DEVICE_COLOURS = [
   { hex: "#f4f1ea", name: "Off-white" },
   { hex: "#ff4d00", name: "Orange" },
 ];
+// The screen's edge: black and white glass first, then the device colours.
+const EDGE_COLOURS = [{ hex: "#ffffff", name: "White" }, ...DEVICE_COLOURS];
 
 /** A scene's starting framing. The scene decides the fit: devices full width, posters fill. */
 export function defaultsFor(m: LoadedMockup, keep?: Partial<MockupView>): MockupView {
@@ -47,6 +49,7 @@ export function defaultsFor(m: LoadedMockup, keep?: Partial<MockupView>): Mockup
     // A chosen background or device colour carries over to the next scene that has one.
     ...(m.recipe.background && keep?.bg ? { bg: keep.bg } : {}),
     ...(m.recipe.tint && keep?.tint ? { tint: keep.tint } : {}),
+    ...(m.recipe.bezel && keep?.bezel ? { bezel: keep.bezel } : {}),
   };
 }
 
@@ -433,6 +436,15 @@ export function SceneControls({
           fallback={scene.recipe.tint.ref}
           onChange={(tint) => onView({ tint })}
           swatches={DEVICE_COLOURS}
+        />
+      )}
+      {scene?.recipe.bezel && view && (
+        <ColorField
+          label="Screen edge colour"
+          value={view.bezel}
+          fallback={scene.recipe.bezel.ref}
+          onChange={(bezel) => onView({ bezel })}
+          swatches={EDGE_COLOURS}
         />
       )}
 

@@ -14,12 +14,33 @@ import { STOREFRONT_URL } from "@/lib/storefront";
 
 export type { MockupBadge, MockupFormat };
 
-/** The shapes a scene can be rendered in, with the size of the finished picture. */
-export const SHAPES: Record<MockupFormat, { label: string; ratio: string; width: number; height: number; hint: string }> = {
-  portrait: { label: "Portrait", ratio: "4:5", width: 1440, height: 1800, hint: "Fills the most of the Instagram feed" },
-  square: { label: "Square", ratio: "1:1", width: 1440, height: 1440, hint: "Works on every network" },
-  wide: { label: "Wide", ratio: "16:9", width: 1920, height: 1080, hint: "Keeps laptop and stage scenes whole" },
-  story: { label: "Story", ratio: "9:16", width: 1080, height: 1920, hint: "Instagram and Facebook stories" },
+/**
+ * The shapes a scene can be rendered in, with the size of the finished
+ * picture, where each one works best (`where`, shown on the shape) and, for
+ * the shape a network does best with, `best`.
+ */
+export const SHAPES: Record<MockupFormat, { label: string; ratio: string; width: number; height: number; where: string; best?: string; hint: string }> = {
+  portrait: {
+    label: "Portrait",
+    ratio: "4:5",
+    width: 1440,
+    height: 1800,
+    where: "Instagram · Facebook · LinkedIn",
+    best: "Best for feed and LinkedIn",
+    hint: "Takes the most room in the Instagram, Facebook and LinkedIn feeds, pictures and videos alike",
+  },
+  square: { label: "Square", ratio: "1:1", width: 1440, height: 1440, where: "Every network", hint: "Works on every network and in every carousel" },
+  vertical: {
+    label: "Vertical",
+    ratio: "9:16",
+    width: 1080,
+    height: 1920,
+    where: "Reels · TikTok · Shorts",
+    best: "Best for videos",
+    hint: "Full screen on a phone: Instagram Reels, TikTok, YouTube Shorts and LinkedIn video. Instagram shows a 9:16 picture in the feed padded to 4:5, so use it for videos and downloads",
+  },
+  wide: { label: "Wide", ratio: "16:9", width: 1920, height: 1080, where: "YouTube · X · websites", hint: "Keeps laptop and stage scenes whole: YouTube, X and websites" },
+  story: { label: "Story", ratio: "9:16", width: 1080, height: 1920, where: "Instagram · Facebook stories", hint: "Instagram and Facebook stories" },
 };
 
 /** The size of a video drawn in a scene, per shape (the networks' own video sizes). */
@@ -28,10 +49,11 @@ export const VIDEO_SIZES: Record<MockupFormat, { width: number; height: number }
   square: { width: 1080, height: 1080 },
   wide: { width: 1920, height: 1080 },
   story: { width: 1080, height: 1920 },
+  vertical: { width: 1080, height: 1920 },
 };
 
-/** Shapes for a feed post (a story is always 9:16). */
-export const FEED_SHAPES: MockupFormat[] = ["portrait", "square", "wide"];
+/** Shapes for a feed post, in the order they are offered (a story is always 9:16). */
+export const FEED_SHAPES: MockupFormat[] = ["portrait", "square", "vertical", "wide"];
 
 export const BADGE_SIZE_MIN = 0.1;
 export const BADGE_SIZE_MAX = 0.6;

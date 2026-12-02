@@ -10,7 +10,8 @@ import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
 import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
 import { POST_VIDEO_MAX_BYTES } from "@/lib/studio/postVideo";
 import { BadgeControls, PicturePreview, SceneFields, startView, type Look } from "../create/PictureEditor";
-import { Segmented, Sheet, SheetError } from "../ui";
+import { ShapePicker } from "../create/ShapePicker";
+import { Sheet, SheetError } from "../ui";
 import type { Picked, PostDetailData } from "./mediaEdit";
 import { uploadMadePicture, uploadMadeVideo } from "./upload";
 
@@ -168,7 +169,7 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
       <div className="st-qmk-controls">
         <SheetError error={error} />
         {!story && (
-          <Segmented kind="radio" size="sm" label="Shape" value={shape} onChange={pickShape} options={FEED_SHAPES.map((s) => ({ value: s, label: `${SHAPES[s].label} ${SHAPES[s].ratio}` }))} />
+          <ShapePicker label="Shape" value={shape} onChange={pickShape} />
         )}
         <SceneFields lib={lib} look={look} shape={shape} onLook={setLook} />
         <div className="st-stack">
