@@ -123,19 +123,23 @@ export const PILLARS = [
   { key: "content", name: "Content", weight: 0.1 },
 ] as const;
 
-/** Jury panels. Keep in sync with schema.ts juryCategory. */
-export const JURY_CATEGORIES = [
-  { slug: "design", name: "Design & UI" },
-  { slug: "product", name: "Product & UX Research" },
-  { slug: "brand", name: "Brand & Creative Direction" },
-  { slug: "motion", name: "Motion, 3D & Creative Development" },
-  { slug: "engineering", name: "Engineering & Performance" },
-  { slug: "accessibility", name: "Accessibility & Inclusive Design" },
-  { slug: "growth", name: "Marketing & Growth" },
-  { slug: "venture", name: "Venture & Startups" },
-  { slug: "academic", name: "Academic, SEO & Content" },
-] as const;
-export type JuryCategory = (typeof JURY_CATEGORIES)[number]["slug"];
+/**
+ * The jury panels the site started with. The panels themselves live in the
+ * juryPanels table, where an admin adds, renames, reorders and removes them
+ * (Jury page); until the first edit the site shows these nine. nameKa is the
+ * name on /ka/jury (the English name when absent).
+ */
+export const DEFAULT_JURY_PANELS: readonly { slug: string; name: string; nameKa?: string }[] = [
+  { slug: "design", name: "Design & UI", nameKa: "დიზაინი და UI" },
+  { slug: "product", name: "Product & UX Research", nameKa: "პროდუქტი და UX კვლევა" },
+  { slug: "brand", name: "Brand & Creative Direction", nameKa: "ბრენდი და კრეატიული მიმართულება" },
+  { slug: "motion", name: "Motion, 3D & Creative Development", nameKa: "მოუშენი, 3D და კრეატიული დეველოპმენტი" },
+  { slug: "engineering", name: "Engineering & Performance", nameKa: "ინჟინერია და წარმადობა" },
+  { slug: "accessibility", name: "Accessibility & Inclusive Design", nameKa: "ხელმისაწვდომობა და ინკლუზიური დიზაინი" },
+  { slug: "growth", name: "Marketing & Growth", nameKa: "მარკეტინგი და ზრდა" },
+  { slug: "venture", name: "Venture & Startups", nameKa: "ვენჩურები და სტარტაპები" },
+  { slug: "academic", name: "Academic, SEO & Content", nameKa: "აკადემია, SEO და კონტენტი" },
+];
 
 export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
 export type TechnologyName = (typeof TECHNOLOGIES)[number]["name"];

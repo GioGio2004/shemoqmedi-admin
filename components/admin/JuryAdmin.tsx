@@ -7,7 +7,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { JURY_CATEGORIES, LIMITS, type JuryCategory } from "@/convex/lib/taxonomy";
+import { LIMITS } from "@/convex/lib/taxonomy";
 import { formatDate, STOREFRONT_URL } from "@/lib/storefront";
 import { ClaimLink, CopyUrl, EmailClaimLink, UnclaimButton } from "./ClaimLink";
 import { MediaPicker, useMediaUpload } from "./MediaUpload";
@@ -50,9 +50,7 @@ export function JurorAvatar({ url, name, size = 44 }: { url: string | null; name
   );
 }
 
-function panelName(category: JuryCategory | null) {
-  return JURY_CATEGORIES.find((c) => c.slug === category)?.name ?? "No panel";
-}
+type Panel = FunctionReturnType<typeof api.juryPanels.list>[number];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Profile fields (shared by create and edit)
@@ -61,7 +59,7 @@ function panelName(category: JuryCategory | null) {
 type Draft = {
   name: string;
   title: string;
-  category: JuryCategory | "";
+  category: string; // panel slug; "" until one is picked
   location: string;
   website: string;
   linkedinUrl: string;
@@ -116,6 +114,94 @@ function draftProblem(d: Draft): string | null {
   return null;
 }
 
+/** The jury panel chips, plus "New panel" to add one on the spot (it is picked straight away). */
+function PanelPicker({ value, onChange }: { value: string; onChange: (slug: string) => void }) {
+  const panels = useQuery(api.juryPanels.list, {});
+  const add = useMutation(api.juryPanels.add);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  function close() {
+    setAdding(false);
+    setName("");
+  }
+
+  async function onAdd() {
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    try {
+      const { slug } = await add({ name: name.trim() });
+      onChange(slug);
+      close();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <fieldset>
+      <legend className="admin-eyebrow mb-3">Jury panel</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        {panels === undefined ? (
+          <p className="text-sm text-black/55">Loading panels…</p>
+        ) : (
+          panels.map((p) => (
+            <button
+              key={p.slug}
+              type="button"
+              className="admin-toggle"
+              aria-pressed={value === p.slug}
+              onClick={() => onChange(p.slug)}
+            >
+              {p.name}
+            </button>
+          ))
+        )}
+        {adding ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <input
+              autoFocus
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter adds the panel instead of submitting the profile form.
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void onAdd();
+                } else if (e.key === "Escape") close();
+              }}
+              className="admin-input w-64"
+              placeholder="Panel name"
+              aria-label="New panel name"
+            />
+            <button type="button" className="admin-toggle" disabled={busy || !name.trim()} onClick={() => void onAdd()}>
+              {busy ? "Adding…" : "Add panel"}
+            </button>
+            <button type="button" className="admin-toggle" disabled={busy} onClick={close}>
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="admin-toggle" onClick={() => setAdding(true)}>
+            + New panel
+          </button>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-black/55">
+        Rename, reorder or remove panels under{" "}
+        <a href="#panels-heading" className="underline underline-offset-4">
+          Jury panels
+        </a>
+        .
+      </p>
+    </fieldset>
+  );
+}
+
 function ProfileFields({
   draft,
   set,
@@ -152,22 +238,7 @@ function ProfileFields({
         </label>
       </div>
 
-      <fieldset>
-        <legend className="admin-eyebrow mb-3">Jury panel</legend>
-        <div className="flex flex-wrap gap-2">
-          {JURY_CATEGORIES.map((c) => (
-            <button
-              key={c.slug}
-              type="button"
-              className="admin-toggle"
-              aria-pressed={draft.category === c.slug}
-              onClick={() => set("category", c.slug)}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      <PanelPicker value={draft.category} onChange={(slug) => set("category", slug)} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <label className="grid gap-2">
@@ -341,7 +412,7 @@ function CreateJurorForm() {
       const { id } = await create({
         name: draft.name.trim(),
         title: draft.title.trim(),
-        category: draft.category as JuryCategory,
+        category: draft.category,
         location: draft.location.trim() || undefined,
         website: draft.website.trim() || undefined,
         linkedinUrl: draft.linkedinUrl.trim() || undefined,
@@ -712,7 +783,7 @@ function JurorRow({ juror }: { juror: Juror }) {
             {juror.location ? ` · ${juror.location}` : ""}
           </p>
           <p className="admin-mono text-xs text-black/55">
-            {panelName(juror.category)} · {juror.evaluations}{" "}
+            {juror.panel?.name ?? "No panel"} · {juror.evaluations}{" "}
             {juror.evaluations === 1 ? "evaluation" : "evaluations"} ·{" "}
             {unclaimed ? `created ${formatDate(juror.joinedAt)}` : `claimed ${formatDate(juror.claimedAt ?? juror.joinedAt)}`}
           </p>
@@ -804,6 +875,180 @@ function JurorSection({ id, title, jurors, empty }: { id: string; title: string;
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Panels
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** One panel: rename it (English and Georgian), move it, or remove it once nobody is on it. */
+function PanelRow({ panel, first, last, only }: { panel: Panel; first: boolean; last: boolean; only: boolean }) {
+  const update = useMutation(api.juryPanels.update);
+  const move = useMutation(api.juryPanels.move);
+  const remove = useMutation(api.juryPanels.remove);
+  const [name, setName] = useState(panel.name);
+  const [nameKa, setNameKa] = useState(panel.nameKa ?? "");
+  const [busy, setBusy] = useState(false);
+  const changed = name.trim() !== panel.name || nameKa.trim() !== (panel.nameKa ?? "");
+  const blocked = panel.jurors > 0 ? "Move its jurors to another panel first." : only ? "Keep at least one panel." : null;
+
+  async function run(fn: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!changed || !name.trim()) return;
+    void run(() => update({ slug: panel.slug, name: name.trim(), nameKa: nameKa.trim() }));
+  }
+
+  return (
+    <li className="border-t border-black/10 py-4 first:border-t-0">
+      <form onSubmit={save} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+        <input
+          value={name}
+          maxLength={60}
+          onChange={(e) => setName(e.target.value)}
+          className="admin-input"
+          aria-label={`Name of ${panel.name}`}
+        />
+        <input
+          value={nameKa}
+          maxLength={60}
+          onChange={(e) => setNameKa(e.target.value)}
+          className="admin-input"
+          placeholder="Georgian name (optional)"
+          aria-label={`Georgian name of ${panel.name}`}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="admin-mono w-20 text-xs text-black/55">
+            {panel.jurors} {panel.jurors === 1 ? "juror" : "jurors"}
+          </span>
+          <button
+            type="button"
+            className="admin-toggle"
+            disabled={busy || first}
+            aria-label={`Move ${panel.name} up`}
+            onClick={() => void run(() => move({ slug: panel.slug, direction: "up" }))}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="admin-toggle"
+            disabled={busy || last}
+            aria-label={`Move ${panel.name} down`}
+            onClick={() => void run(() => move({ slug: panel.slug, direction: "down" }))}
+          >
+            ↓
+          </button>
+          {changed && (
+            <button type="submit" className="admin-toggle" disabled={busy || !name.trim()}>
+              Save
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-toggle"
+            disabled={busy || blocked !== null}
+            title={blocked ?? undefined}
+            onClick={() => {
+              if (confirm(`Remove the ${panel.name} panel?`)) void run(() => remove({ slug: panel.slug }));
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      </form>
+    </li>
+  );
+}
+
+function AddPanelForm() {
+  const add = useMutation(api.juryPanels.add);
+  const [name, setName] = useState("");
+  const [nameKa, setNameKa] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    try {
+      await add({ name: name.trim(), nameKa: nameKa.trim() || undefined });
+      setName("");
+      setNameKa("");
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+      <input
+        value={name}
+        maxLength={60}
+        onChange={(e) => setName(e.target.value)}
+        className="admin-input"
+        placeholder="New panel, e.g. Game Design"
+        aria-label="New panel name"
+      />
+      <input
+        value={nameKa}
+        maxLength={60}
+        onChange={(e) => setNameKa(e.target.value)}
+        className="admin-input"
+        placeholder="Georgian name (optional)"
+        aria-label="New panel's Georgian name"
+      />
+      <button type="submit" className="admin-button" disabled={busy || !name.trim()}>
+        {busy ? "Adding…" : "Add panel"}
+      </button>
+    </form>
+  );
+}
+
+/** The jury panels: the order here is the order of the /jury page. */
+function PanelsSection() {
+  const panels = useQuery(api.juryPanels.list, {});
+  return (
+    <section className="admin-panel scroll-mt-24" aria-labelledby="panels-heading">
+      <p id="panels-heading" className="admin-eyebrow mb-1">
+        Jury panels{panels ? ` (${panels.length})` : ""}
+      </p>
+      <p className="mb-3 text-sm text-black/55">
+        The /jury page lists members by panel in this order. Renaming a panel keeps its jurors. The Georgian name is
+        for /ka/jury; without one it shows the English name. A panel can be removed once nobody is on it.
+      </p>
+      {panels === undefined ? (
+        <p className="admin-eyebrow">Loading…</p>
+      ) : (
+        <ul>
+          {panels.map((p, i) => (
+            // Keyed by its names too: a rename (here or elsewhere) resets the inputs.
+            <PanelRow
+              key={`${p.slug}:${p.name}:${p.nameKa ?? ""}`}
+              panel={p}
+              first={i === 0}
+              last={i === panels.length - 1}
+              only={panels.length === 1}
+            />
+          ))}
+        </ul>
+      )}
+      <AddPanelForm />
+    </section>
+  );
+}
+
 export function JuryAdmin() {
   const jurors = useQuery(api.jury.adminOverview, {});
 
@@ -850,6 +1095,8 @@ export function JuryAdmin() {
             />
           </>
         )}
+
+        <PanelsSection />
       </div>
     </>
   );

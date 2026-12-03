@@ -18,6 +18,7 @@ import { juryCategory, juryEducation, juryExperience, juryWork, pillars } from "
 import { claimLinkStatus, linkStatus } from "./lib/claimLinkRows";
 import { LIMITS, isCategory } from "./lib/taxonomy";
 import { cleanEducation, cleanExperience } from "./lib/juryProfile";
+import { assertPanel, panelOf, vJurorPanel } from "./lib/juryPanels";
 import { averagePillars, finalScore, normalizePillars, readPillars, round2, weighted, type Pillars } from "./lib/scoring";
 import { conflictReason } from "./lib/conflicts";
 import { getConfig } from "./lib/config";
@@ -242,7 +243,8 @@ export const jurorPublic = v.object({
   slug: v.string(),
   name: v.string(),
   title: v.string(),
-  category: v.union(juryCategory, v.null()),
+  category: v.union(juryCategory, v.null()), // panel slug
+  panel: v.union(vJurorPanel, v.null()), // the panel's names and place in the list
   location: v.union(v.string(), v.null()),
   website: v.union(v.string(), v.null()),
   linkedinUrl: v.union(v.string(), v.null()),
@@ -260,6 +262,7 @@ export async function toJurorPublic(ctx: QueryCtx, juror: Doc<"jurors">) {
     name: juror.name,
     title: juror.title,
     category: juror.category ?? null,
+    panel: await panelOf(ctx, juror.category),
     location: juror.location ?? null,
     website: juror.website ?? null,
     linkedinUrl: juror.linkedinUrl ?? null,
@@ -574,6 +577,7 @@ export const createJuror = mutation({
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
     const name = cleanText(args.name, "Name", LIMITS.creditName);
+    await assertPanel(ctx, args.category);
     if (args.avatarId) await assertMedia(ctx, args.avatarId, "Photo", "image", admin);
     const now = Date.now();
     const slug = await uniqueJurorSlug(ctx, name);
@@ -633,7 +637,10 @@ export const updateJuror = mutation({
       }
     }
     if (args.title !== undefined) patch.title = cleanText(args.title, "Role", LIMITS.juryTitle);
-    if (args.category !== undefined) patch.category = args.category;
+    if (args.category !== undefined) {
+      await assertPanel(ctx, args.category);
+      patch.category = args.category;
+    }
     if (args.location !== undefined) patch.location = cleanText(args.location, "Location", 80, false) || undefined;
     if (args.website !== undefined) patch.website = optionalUrl(args.website, "Website");
     if (args.linkedinUrl !== undefined) patch.linkedinUrl = cleanLinkedin(args.linkedinUrl);

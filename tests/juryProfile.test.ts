@@ -5,7 +5,7 @@ import { convexTest } from "convex-test";
 import schema from "../convex/schema";
 import { api } from "../convex/_generated/api";
 import { cleanEducation, cleanExperience, sortExperience } from "../convex/lib/juryProfile";
-import { JURY_CATEGORIES, LIMITS } from "../convex/lib/taxonomy";
+import { DEFAULT_JURY_PANELS, LIMITS } from "../convex/lib/taxonomy";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 const NOW = Date.UTC(2026, 10, 25); // 25 Nov 2026
@@ -52,8 +52,8 @@ async function anaOnTheJury(env: Env, extra: Record<string, unknown> = {}) {
 }
 
 describe("jury panels", () => {
-  it("keeps the original four panels and adds the new ones, without duplicates", () => {
-    const slugs = JURY_CATEGORIES.map((c) => c.slug);
+  it("starts with the original four panels and the five added later, without duplicates", () => {
+    const slugs = DEFAULT_JURY_PANELS.map((c) => c.slug);
     for (const old of ["design", "engineering", "venture", "academic"]) expect(slugs).toContain(old);
     for (const added of ["product", "brand", "motion", "accessibility", "growth"]) expect(slugs).toContain(added);
     expect(new Set(slugs).size).toBe(slugs.length);
@@ -65,9 +65,74 @@ describe("jury panels", () => {
     await env.admin.mutation(api.jury.updateJuror, { jurorId: id, category: "accessibility" });
     const row = (await env.admin.query(api.jury.adminOverview, {})).find((j) => j.id === id);
     expect(row!.category).toBe("accessibility");
-    await expect(
-      env.admin.mutation(api.jury.updateJuror, { jurorId: id, category: "astrology" as never }),
-    ).rejects.toThrow();
+    await expect(env.admin.mutation(api.jury.updateJuror, { jurorId: id, category: "astrology" })).rejects.toThrow(
+      "Pick one of the jury panels.",
+    );
+  });
+
+  it("lists the starting nine until an admin edits them, with juror counts", async () => {
+    const env = await setup();
+    await env.admin.mutation(api.jury.createJuror, { name: "Nino", title: "Motion designer", category: "motion" });
+    const panels = await env.admin.query(api.juryPanels.list, {});
+    expect(panels.map((p) => p.slug)).toEqual(DEFAULT_JURY_PANELS.map((p) => p.slug));
+    expect(panels.find((p) => p.slug === "motion")!.jurors).toBe(1);
+    expect(panels.find((p) => p.slug === "design")!.nameKa).toBe("დიზაინი და UI");
+    await expect(env.ana.query(api.juryPanels.list, {})).rejects.toThrow();
+  });
+
+  it("an admin adds a panel, puts a juror on it, and the site shows its name", async () => {
+    const env = await setup();
+    const { slug } = await env.admin.mutation(api.juryPanels.add, { name: "  Game   Design ", nameKa: "თამაშის დიზაინი" });
+    expect(slug).toBe("game-design");
+    await expect(env.admin.mutation(api.juryPanels.add, { name: "game design" })).rejects.toThrow("already a panel");
+    await expect(env.ana.mutation(api.juryPanels.add, { name: "Ana's panel" })).rejects.toThrow();
+    const panels = await env.admin.query(api.juryPanels.list, {});
+    expect(panels).toHaveLength(DEFAULT_JURY_PANELS.length + 1);
+    expect(panels.at(-1)).toMatchObject({ slug: "game-design", name: "Game Design", nameKa: "თამაშის დიზაინი", jurors: 0 });
+
+    await anaOnTheJury(env, { category: slug });
+    const [ana] = await env.t.query(api.jury.listPublic, {});
+    expect(ana.category).toBe("game-design");
+    expect(ana.panel).toEqual({ name: "Game Design", nameKa: "თამაშის დიზაინი", order: DEFAULT_JURY_PANELS.length });
+  });
+
+  it("renaming keeps the jurors; a panel goes only once nobody is on it", async () => {
+    const env = await setup();
+    const { id } = await anaOnTheJury(env, { category: "venture" });
+    await env.admin.mutation(api.juryPanels.update, { slug: "venture", name: "Startups & Investors", nameKa: "" });
+    const [ana] = await env.t.query(api.jury.listPublic, {});
+    expect(ana.category).toBe("venture");
+    expect(ana.panel).toMatchObject({ name: "Startups & Investors", nameKa: null });
+    await expect(env.admin.mutation(api.juryPanels.update, { slug: "venture", name: "Design & UI" })).rejects.toThrow(
+      "already a panel",
+    );
+
+    await expect(env.admin.mutation(api.juryPanels.remove, { slug: "venture" })).rejects.toThrow("1 juror is on");
+    await env.admin.mutation(api.jury.updateJuror, { jurorId: id, category: "design" });
+    await env.admin.mutation(api.juryPanels.remove, { slug: "venture" });
+    const slugs = (await env.admin.query(api.juryPanels.list, {})).map((p) => p.slug);
+    expect(slugs).not.toContain("venture");
+    await expect(env.admin.mutation(api.jury.updateJuror, { jurorId: id, category: "venture" })).rejects.toThrow();
+  });
+
+  it("moves panels up and down; the order reaches the site", async () => {
+    const env = await setup();
+    await anaOnTheJury(env, { category: "academic" });
+    await env.admin.mutation(api.juryPanels.move, { slug: "academic", direction: "up" });
+    await env.admin.mutation(api.juryPanels.move, { slug: "design", direction: "up" }); // already first: nothing moves
+    const slugs = (await env.admin.query(api.juryPanels.list, {})).map((p) => p.slug);
+    expect(slugs.slice(0, 2)).toEqual(["design", "product"]);
+    expect(slugs.slice(-2)).toEqual(["academic", "venture"]);
+    const [ana] = await env.t.query(api.jury.listPublic, {});
+    expect(ana.panel!.order).toBe(DEFAULT_JURY_PANELS.length - 2);
+  });
+
+  it("keeps at least one panel", async () => {
+    const env = await setup();
+    for (const p of DEFAULT_JURY_PANELS.slice(1)) await env.admin.mutation(api.juryPanels.remove, { slug: p.slug });
+    await expect(env.admin.mutation(api.juryPanels.remove, { slug: DEFAULT_JURY_PANELS[0].slug })).rejects.toThrow(
+      "at least one",
+    );
   });
 });
 

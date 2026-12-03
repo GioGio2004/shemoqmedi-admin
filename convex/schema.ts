@@ -226,18 +226,8 @@ export const juryWork = v.object({
   description: v.optional(v.string()),
 });
 
-/** Jury panels (lib/taxonomy.ts JURY_CATEGORIES has the display names). */
-export const juryCategory = v.union(
-  v.literal("design"),
-  v.literal("product"),
-  v.literal("brand"),
-  v.literal("motion"),
-  v.literal("engineering"),
-  v.literal("accessibility"),
-  v.literal("growth"),
-  v.literal("venture"),
-  v.literal("academic"),
-);
+/** A jury panel: a juryPanels slug (lib/juryPanels.ts checks it on write). */
+export const juryCategory = v.string();
 
 /**
  * The text a listing's agent-desk draft (and a revision) can carry: the
@@ -601,6 +591,17 @@ export default defineSchema({
     .index("by_active", ["active", "joinedAt"])
     .index("by_claimToken", ["claimToken"])
     .index("by_claimTokenUsed", ["claimTokenUsed"]),
+
+  // Jury panels (jurors.category is a slug from here). An admin adds, renames,
+  // reorders and removes them on the Jury page; the slug never changes, so
+  // renaming a panel keeps its jurors. Empty until the first edit, when it is
+  // filled with DEFAULT_JURY_PANELS (lib/juryPanels.ts).
+  juryPanels: defineTable({
+    slug: v.string(),
+    name: v.string(),
+    nameKa: v.optional(v.string()), // the name on /ka/jury; the English name when absent
+    order: v.number(), // 0 first
+  }).index("by_slug", ["slug"]),
 
   // Secret claim links (claimLinks.ts). Only the SHA-256 of the token is
   // stored: the raw link is shown to the admin (or put in an email) once,

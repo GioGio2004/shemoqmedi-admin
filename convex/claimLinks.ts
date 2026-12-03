@@ -27,6 +27,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, requireUser } from "./authHelpers";
 import { juryCategory, juryEducation, juryExperience, juryWork } from "./schema";
+import { panelOf, vJurorPanel } from "./lib/juryPanels";
 import { mediaUrl } from "./lib/media";
 import {
   claimIntent,
@@ -409,6 +410,7 @@ const jurorPreview = v.object({
   name: v.string(),
   title: v.string(),
   category: v.union(juryCategory, v.null()),
+  panel: v.union(vJurorPanel, v.null()),
   location: v.union(v.string(), v.null()),
   bio: v.union(v.string(), v.null()),
   website: v.union(v.string(), v.null()), // null: render no website link at all
@@ -437,6 +439,7 @@ async function previewJuror(ctx: QueryCtx, j: Doc<"jurors">) {
     name: j.name,
     title: j.title,
     category: j.category ?? null,
+    panel: await panelOf(ctx, j.category),
     location: j.location ?? null,
     bio: j.bio ?? null,
     website: j.website ?? null,
