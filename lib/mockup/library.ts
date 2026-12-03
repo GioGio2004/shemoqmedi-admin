@@ -187,8 +187,18 @@ export function placeholderShot(recipe: MockupRecipe): OffscreenCanvas {
   ctx.fillStyle = "#0a0a0a";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `600 ${Math.round(unit / 9)}px Inter, "Helvetica Neue", Arial, sans-serif`;
-  ctx.fillText(isCardScene(recipe) ? "Your card design" : "Your screenshot", w / 2, h / 2 - unit / 12);
+  const title = placeholderTitle(recipe);
+  const titleFont = (px: number) => `600 ${px}px Inter, "Helvetica Neue", Arial, sans-serif`;
+  let titleSize = Math.round(unit / 9);
+  ctx.font = titleFont(titleSize);
+  // A narrow poster has less room than a screen: the title shrinks to stay inside the frame.
+  const room = w - inset * 4;
+  const wide = ctx.measureText(title).width;
+  if (wide > room) {
+    titleSize = Math.floor((titleSize * room) / wide);
+    ctx.font = titleFont(titleSize);
+  }
+  ctx.fillText(title, w / 2, h / 2 - unit / 12);
   ctx.font = `500 ${Math.round(unit / 17)}px Inter, "Helvetica Neue", Arial, sans-serif`;
   ctx.fillText(best.size, w / 2, h / 2 + unit / 14);
   ctx.fillStyle = "rgba(10, 10, 10, 0.6)";
@@ -200,9 +210,19 @@ export function placeholderShot(recipe: MockupRecipe): OffscreenCanvas {
 /** The shape of a 3.5 x 2 in business card, the print size the card scenes use. */
 const CARD = 3.5 / 2;
 
-/** A ratio people know: 16:9, 16:10, A-size (1:1.41), phone, business card, or the plain number. */
-function ratioName(r: number) {
+/**
+ * What the placeholder asks for: a business card or a poster takes a design
+ * (a logo card, a poster made for the post), a screen takes a screenshot.
+ */
+export function placeholderTitle(recipe: Pick<MockupRecipe, "id">): string {
+  const kind = sceneKind(recipe.id);
+  return kind === "card" ? "Your card design" : kind === "poster" ? "Your poster design" : "Your screenshot";
+}
+
+/** A ratio people know: 16:9, 16:10, A-size (1:1.41), square, phone, business card, or the plain number. */
+export function ratioName(r: number) {
   const known: [number, string][] = [
+    [1, "square 1:1"],
     [16 / 9, "16:9"],
     [16 / 10, "16:10"],
     [3 / 2, "3:2"],
