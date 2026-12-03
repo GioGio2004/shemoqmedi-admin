@@ -1087,6 +1087,22 @@ describe("postImage: shapes and the award badge", () => {
     expect(badgeBox(1440, 1800, { corner: "bl", size: 0.24 }, 3)).toEqual({ x: 65, y: 1800 - 65 - 115, w: 346, h: 115 });
     // On a wide picture the margin follows the height (the shorter side).
     expect(badgeBox(1920, 1080, { corner: "tl", size: 0.2 }, 1)).toEqual({ x: 49, y: 49, w: 384, h: 384 });
+    // The middle of the left or right edge: centred top to bottom, the margin kept from the side.
+    expect(badgeBox(1440, 1800, { corner: "ml", size: 0.24 }, 1)).toEqual({ x: 65, y: 727, w: 346, h: 346 });
+    expect(badgeBox(1440, 1800, { corner: "mr", size: 0.24 }, 1)).toEqual({ x: 1440 - 65 - 346, y: 727, w: 346, h: 346 });
+  });
+
+  it("badgeBox: the spine is a tab, flush against the edges in every place", () => {
+    // 1440 x 1800 at 12%: 173 wide; the art is 180 x 600, so 577 tall.
+    const at = (corner: "tl" | "tr" | "bl" | "br" | "ml" | "mr") => badgeBox(1440, 1800, { corner, size: 0.12, shape: "spine" }, 180 / 600);
+    expect(at("tl")).toEqual({ x: 0, y: 0, w: 173, h: 577 });
+    expect(at("tr")).toEqual({ x: 1440 - 173, y: 0, w: 173, h: 577 });
+    expect(at("bl")).toEqual({ x: 0, y: 1800 - 577, w: 173, h: 577 });
+    expect(at("br")).toEqual({ x: 1440 - 173, y: 1800 - 577, w: 173, h: 577 });
+    expect(at("ml")).toEqual({ x: 0, y: Math.round((1800 - 577) / 2), w: 173, h: 577 });
+    expect(at("mr")).toEqual({ x: 1440 - 173, y: Math.round((1800 - 577) / 2), w: 173, h: 577 });
+    // Too tall for a wide picture: it fills the height, edge to edge.
+    expect(badgeBox(1920, 1080, { corner: "mr", size: 0.6, shape: "spine" }, 180 / 600)).toEqual({ x: 1920 - 324, y: 0, w: 324, h: 1080 });
   });
 
   it("badgeBox: sizes are clamped, and the badge never leaves the picture", () => {
@@ -1106,11 +1122,11 @@ describe("postImage: shapes and the award badge", () => {
 
     for (const format of Object.keys(SHAPES) as MockupFormat[]) {
       const { width, height } = SHAPES[format];
-      for (const corner of ["tl", "tr", "bl", "br"] as const) {
+      for (const corner of ["tl", "tr", "bl", "br", "ml", "mr"] as const) {
         for (const size of [0, 0.1, 0.24, 0.45, 0.6, 2]) {
-          for (const aspect of [0.4, 1, 2.6]) {
-            const box = badgeBox(width, height, { corner, size }, aspect);
-            const where = `${format} ${corner} ${size} ${aspect}`;
+          for (const [aspect, shape] of [[0.4, "seal"], [1, "seal"], [2.6, "tag"], [0.3, "spine"]] as const) {
+            const box = badgeBox(width, height, { corner, size, shape }, aspect);
+            const where = `${format} ${corner} ${size} ${aspect} ${shape}`;
             expect(box.w, where).toBeGreaterThan(0);
             expect(box.h, where).toBeGreaterThan(0);
             expect(box.x, where).toBeGreaterThanOrEqual(0);

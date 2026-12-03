@@ -149,17 +149,20 @@ export function PicturePreview({
   );
 }
 
+/** Where a badge can sit: down the left edge, then down the right. */
 const CORNERS: { value: MockupBadge["corner"]; label: string }[] = [
   { value: "tl", label: "Top left" },
-  { value: "tr", label: "Top right" },
+  { value: "ml", label: "Middle left" },
   { value: "bl", label: "Bottom left" },
+  { value: "tr", label: "Top right" },
+  { value: "mr", label: "Middle right" },
   { value: "br", label: "Bottom right" },
 ];
 
-/** A frame with its corner filled: where the badge goes. */
+/** A frame with its corner (or the middle of a side) filled: where the badge goes. */
 function CornerGlyph({ corner }: { corner: MockupBadge["corner"] }) {
-  const x = corner === "tl" || corner === "bl" ? 3.5 : 8.5;
-  const y = corner === "tl" || corner === "tr" ? 3.5 : 8.5;
+  const x = corner === "tl" || corner === "ml" || corner === "bl" ? 3.5 : 8.5;
+  const y = corner === "tl" || corner === "tr" ? 3.5 : corner === "ml" || corner === "mr" ? 6 : 8.5;
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <rect x="1" y="1" width="14" height="14" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" opacity=".5" />
@@ -218,7 +221,7 @@ const BADGE_START_SIZE: Record<MockupBadge["shape"], number> = { seal: 0.24, tag
  * The award badge on the picture. Every badge is always on offer: the site's
  * own awards first (the real ones, drawn by the storefront), then all six
  * badges with a date set by hand (lib/studio/badges.ts). Then its art, colour
- * and corner as rows (name left, choice right) and its size as a slider, like
+ * and place as rows (name left, choice right) and its size as a slider, like
  * the scene controls above it.
  */
 export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: SiteAward[]; badge: MockupBadge | null; onBadge: (next: MockupBadge | null) => void; disabled?: boolean }) {
@@ -304,12 +307,12 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
           )}
           <div className="st-pe-opt">
             <span className="st-pe-opt-label" aria-hidden="true">
-              Corner
+              Place
             </span>
             <Segmented
               kind="radio"
               size="sm"
-              label="Badge corner"
+              label="Badge place"
               value={badge.corner}
               onChange={(corner) => onBadge({ ...badge, corner })}
               options={CORNERS.map((c) => ({

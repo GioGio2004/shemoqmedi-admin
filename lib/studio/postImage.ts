@@ -87,11 +87,13 @@ export function badgeUrl(badge: Pick<MockupBadge, "award" | "shape" | "theme">) 
  * Where the badge sits on a width x height picture, in px: its width is
  * `size` of the picture's width (from `badgeSizeMin` for its art up to
  * BADGE_SIZE_MAX, kept inside the picture), its height follows
- * the art's own shape (`aspect` = width / height), with a margin of 4.5% of
- * the picture's shorter side.
+ * the art's own shape (`aspect` = width / height). It goes in a corner or in
+ * the middle of the left or right edge. A seal or tag keeps a margin of 4.5%
+ * of the picture's shorter side; the spine is a tab, so it sits flush against
+ * the edges.
  */
 export function badgeBox(width: number, height: number, badge: Pick<MockupBadge, "corner" | "size"> & { shape?: MockupBadge["shape"] }, aspect: number) {
-  const margin = Math.round(Math.min(width, height) * 0.045);
+  const margin = badge.shape === "spine" ? 0 : Math.round(Math.min(width, height) * 0.045);
   const size = Math.min(BADGE_SIZE_MAX, Math.max(badgeSizeMin(badge.shape), badge.size));
   const shape = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
   let w = Math.round(width * size);
@@ -101,8 +103,10 @@ export function badgeBox(width: number, height: number, badge: Pick<MockupBadge,
     h = maxH;
     w = Math.round(h * shape);
   }
-  const x = badge.corner === "tl" || badge.corner === "bl" ? margin : width - margin - w;
-  const y = badge.corner === "tl" || badge.corner === "tr" ? margin : height - margin - h;
+  const left = badge.corner === "tl" || badge.corner === "ml" || badge.corner === "bl";
+  const x = left ? margin : width - margin - w;
+  const y =
+    badge.corner === "tl" || badge.corner === "tr" ? margin : badge.corner === "ml" || badge.corner === "mr" ? Math.round((height - h) / 2) : height - margin - h;
   return { x, y, w, h };
 }
 

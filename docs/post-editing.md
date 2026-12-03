@@ -62,8 +62,9 @@ need it 100% all of them"). A badge's `award` is one of two things
   of the storefront's in `lib/badge/art.ts`, server only). Nothing checks
   that the site holds it: that is the editor's call, and the storefront still
   never serves a badge for an award that does not exist.
-`badgeBox` places it: a corner, a width as
-a share of the picture's width, a margin of 4.5% of the shorter side.
+`badgeBox` places it: a corner or the middle of the left or right edge, a
+width as a share of the picture's width, a margin of 4.5% of the shorter side
+(none for the spine, a tab that sits flush against the edges).
 
 ### Storing
 

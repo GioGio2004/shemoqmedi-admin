@@ -151,7 +151,7 @@ The folder is chosen once per browser ("Choose mockup folder") and remembered. I
 
 ### The award badge
 
-The badge is the storefront's own art for that award (`/badge/<award slug>/png`), so a post can only show an award the site holds. `social.site` returns the site's active awards, highest first. You choose the award, the art (seal, tag or spine; the spine is always in its award's own colour), light or dark, a corner and a size. `badgeBox` in `lib/studio/postImage.ts` places it: its width is a share of the picture's width (10% to 60%; the narrow spine can go down to 4%), with a margin of 4.5% of the picture's shorter side. Picking another site clears the badge.
+The badge is the storefront's own art for that award (`/badge/<award slug>/png`), so a post can only show an award the site holds. `social.site` returns the site's active awards, highest first. You choose the award, the art (seal, tag or spine; the spine is always in its award's own colour), light or dark, a place (a corner, or the middle of the left or right edge) and a size. `badgeBox` in `lib/studio/postImage.ts` places it: its width is a share of the picture's width (10% to 60%; the narrow spine can go down to 4%), with a margin of 4.5% of the picture's shorter side; the spine is a tab, so it sits flush against the edges. Picking another site clears the badge.
 
 ### Videos
 

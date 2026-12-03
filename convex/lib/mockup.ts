@@ -10,7 +10,8 @@ export const vMockupBadge = v.object({
   /** The round seal, the horizontal tag or the tall spine (in its award's own colour: `theme` doesn't change it). */
   shape: v.union(v.literal("seal"), v.literal("tag"), v.literal("spine")),
   theme: v.union(v.literal("light"), v.literal("dark")),
-  corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")),
+  /** Where it sits: a corner, or the middle of the left or right edge ("ml", "mr"). */
+  corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br"), v.literal("ml"), v.literal("mr")),
   /** The badge's width as a share of the picture's width (the Studio offers 0.1 to 0.6; the narrow spine from 0.04). */
   size: v.number(),
 });
