@@ -15,7 +15,7 @@
 import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny";
 import { UploadError } from "@/lib/imagekitUpload";
 
-/** Keep equal to SOCIAL_VIDEO_MAX_BYTES in convex/media.ts. */
+/** Keep equal to SOCIAL_VIDEO_MAX_BYTES in convex/lib/mediaEntry.ts (also exported from convex/media.ts). */
 export const POST_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 /** Largest file read before converting. */
 export const POST_VIDEO_INPUT_MAX = 1024 * 1024 * 1024;

@@ -6,6 +6,7 @@ import type { api } from "@/convex/_generated/api";
 import { NETWORKS, NETWORK_LABEL, STORY_NETWORKS, captionedNetworks, type Captions, type Network } from "@/lib/studio/captions";
 import { KIND_LABEL, STATUS_LABEL, type PostActions } from "@/lib/studio/queue";
 import { formatTbilisi } from "@/lib/studio/time";
+import { videoChipText } from "./mediaEdit";
 
 export type Post = FunctionReturnType<typeof api.social.queue>[number];
 export type Result = Post["results"][number];
@@ -44,12 +45,36 @@ export function formatText(post: Post) {
   return "Feed post";
 }
 
+/**
+ * What a post is, for a card's meta line (the queue's cards and Home's latest
+ * published): "Story", "Video · 24 s", "4 pictures", "3 videos", "5 slides";
+ * nothing for one picture. `videoSec` is a single video's length once known.
+ */
+export function formatWord(post: Pick<Post, "placement" | "media">, videoSec: number | null = null) {
+  if (post.placement === "story") return "Story";
+  const n = post.media.length;
+  if (n > 1) {
+    const videos = post.media.filter((m) => m.kind === "video").length;
+    return videos === 0 ? `${n} pictures` : videos === n ? `${n} videos` : `${n} slides`;
+  }
+  return post.media[0]?.kind === "video" ? videoChipText(videoSec) : null;
+}
+
 /** The first caption as one line (Instagram first). */
 export function excerpt(captions: Captions, skipTitleLine = false) {
   let text = NETWORKS.map((n) => captions[n]?.trim()).find(Boolean) ?? "";
   // The first line is already the title: start the excerpt after it.
   if (skipTitleLine) text = text.split("\n").slice(1).join("\n").trim();
   return text.replace(/\s*\n+\s*/g, " ");
+}
+
+/** A post with no picture shows its words where the picture would be: the first caption, line breaks kept, cut at a word. */
+export function coverWords(captions: Captions, max = 360) {
+  const text = (NETWORKS.map((n) => captions[n]?.trim()).find(Boolean) ?? "").replace(/\n{3,}/g, "\n\n");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).trimEnd()}…`;
 }
 
 /** "Instagram and Facebook", "Instagram, Facebook and Threads". */

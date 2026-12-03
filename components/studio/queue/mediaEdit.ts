@@ -195,10 +195,17 @@ export function itemKeys(media: readonly MediaItem[]) {
   });
 }
 
-/** What Remove says about getting the item back: Studio pictures stay in Recent. */
+/** Whether an item is a Studio file, so the Library offers it again: a picture uploaded or made in a scene, or a video uploaded, made in a scene or a reel (on R2 under /social/). */
+function inLibrary(m: MediaItem, d: MediaDetail | undefined) {
+  if (d?.mockup || m.role === "mockup") return true;
+  if (m.kind === "image") return m.role === "graphic" || m.role === "carousel" || m.role === "upload";
+  return m.role === "video" || m.role === "reel" || /\/social\//.test(m.url);
+}
+
+/** What Remove says about getting the item back: Studio pictures and videos stay in the Library, the listing's own files in Listing. */
 export function removeNote(m: MediaItem, d: MediaDetail | undefined, hasListing: boolean) {
   const what = m.kind === "video" ? "video" : "image";
-  if (m.kind === "image" && (d?.mockup || m.role === "graphic" || m.role === "carousel" || m.role === "upload" || m.role === "mockup")) return "It leaves this post. It stays in Recent.";
+  if (inLibrary(m, d)) return "It leaves this post. It stays in the Library.";
   if (hasListing && (m.role === "screenshot" || m.role === "preview" || /\/listings\//.test(m.url))) return `It leaves this post. You can add it back from Listing while the listing still has this ${what}.`;
   return `It leaves this post. You can't add this ${what} back here.`;
 }

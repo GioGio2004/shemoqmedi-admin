@@ -1,4 +1,4 @@
-/* Home: the bento dashboard in liquid glass. Tokens only, no bezel, no blue.
+/* Home: the bento dashboard on solid tiles. Tokens only, no bezel, no blue.
    Shared classes (st-tile, st-card, st-btn, st-badge-link, st-inset) come from
    app/studio/studio.css; this file only adds st-home-* pieces and modifiers. */
 
@@ -28,24 +28,29 @@
 .st-home-quick .st-btn { min-width: 0; min-height: 52px; padding: 0 14px; }
 .st-home-quick .st-btn svg { width: 19px; height: 19px; flex: none; }
 
-/* ── Latest published: picture tiles on the ambient, a swipe row on phones ── */
+/* ── Latest published: picture cards, a swipe row on phones, a grid on wide screens ── */
 .st-home-sec { display: grid; gap: 12px; min-width: 0; padding-top: 10px; }
 .st-home-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px; }
 .st-home-pubs { display: flex; gap: 12px; margin: 0 -16px -14px; padding: 2px 16px 24px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 16px; }
 .st-home-pubs > * { flex: 0 0 min(64vw, 240px); scroll-snap-align: start; }
-@media (min-width: 900px) { .st-home-pubs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0 0 6px; overflow: visible; } }
-.st-card.st-home-pub { align-content: start; border-radius: 24px; }
-.st-home-pub .st-card-media { aspect-ratio: 4 / 5; }
+@media (min-width: 900px) { .st-home-pubs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: 16px; margin: 0; padding: 0 0 6px; overflow: visible; } }
+/* The queue card's resting look: nothing over the picture, the light shadow. */
+.st-card.st-home-pub { align-content: start; align-self: start; border-radius: 24px; box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); }
+.st-home-pub .st-card-media { aspect-ratio: 4 / 5; border-radius: 24px 24px 0 0; }
+/* A crisp edge where the picture meets the text (a white picture on a light card). */
+.st-home-pub .st-card-media::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: .5px; background: var(--st-hair); pointer-events: none; }
 .st-home-pic { display: block; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; cursor: zoom-in; }
 .st-home-pic img, .st-home-pic video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .st-home-pic:focus-visible { outline-offset: -4px; }
-.st-home-pic-none { display: grid; place-items: center; height: 100%; color: var(--st-ink-3); font: 600 13px/1 var(--st-font); }
-.st-home-pub .st-card-body { gap: 10px; padding: 8px 12px 14px; }
+/* No picture: the post's name stands where the picture would. */
+.st-home-pic-none { display: block; height: 100%; padding: 16px 16px 0; background: var(--st-inset-bg); color: var(--st-ink); font: 600 18px/1.3 var(--st-font); letter-spacing: -.02em; }
+.st-home-pic-none > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
+.st-home-pub .st-card-body { gap: 8px; padding: 10px 14px 14px; }
 .st-home-pub-link { display: grid; align-content: center; gap: 2px; min-width: 0; min-height: 48px; color: var(--st-ink); text-decoration: none; border-radius: 12px; }
 .st-home-pub-link > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-home-pub-title { font: 650 15px/1.25 var(--st-font); letter-spacing: -.015em; }
 .st-home-pub-meta { font: 500 12.5px/1.3 var(--st-font); color: var(--st-ink-2); font-variant-numeric: tabular-nums; }
-.st-home-pub .st-badge-links { padding: 0 4px 2px; }
+.st-home-pub .st-badge-links { padding: 0 0 2px; }
 .st-home-pub-skel { display: grid; gap: 10px; }
 .st-skel.st-home-skel-pic { aspect-ratio: 4 / 5; border-radius: 24px; }
 

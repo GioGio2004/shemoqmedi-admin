@@ -41,6 +41,7 @@ export function Carousel({
   control,
   top,
   bottom,
+  bare = false,
   onOpen,
   onIndex,
   onVideoMeta,
@@ -62,9 +63,15 @@ export function Carousel({
   top?: ReactNode;
   /** Over the bottom left (the info pill). */
   bottom?: ReactNode;
+  /**
+   * Nothing over the pictures: no `top` / `bottom`, no counter, no dots (the
+   * queue card shows its own count under the picture). Swiping, the arrows on
+   * hover and tap-to-open stay.
+   */
+  bare?: boolean;
   onOpen?: (index: number, el: HTMLElement) => void;
   onIndex?: (index: number) => void;
-  /** A video slide's length, once its metadata has loaded (the card's reel chip). */
+  /** A video slide's length, once its metadata has loaded (the card's meta line). */
   onVideoMeta?: (index: number, durationSec: number) => void;
 }) {
   const n = media.length;
@@ -181,7 +188,7 @@ export function Carousel({
           );
         })}
       </div>
-      {(top || n > 1) && (
+      {!bare && (top || n > 1) && (
         <div className="st-media-top">
           {top}
           {n > 1 && (
@@ -199,14 +206,16 @@ export function Carousel({
           <button type="button" className="st-queue-car-nav is-next lq round" aria-label="Next picture" onClick={() => step(1)} disabled={idx === n - 1}>
             <ChevronRightIcon size={18} />
           </button>
-          <div className="st-dots" aria-hidden="true">
-            {media.map((m, i) => (
-              <i key={`${m.url}-${i}`} className={i === idx ? "on" : undefined} />
-            ))}
-          </div>
+          {!bare && (
+            <div className="st-dots" aria-hidden="true">
+              {media.map((m, i) => (
+                <i key={`${m.url}-${i}`} className={i === idx ? "on" : undefined} />
+              ))}
+            </div>
+          )}
         </>
       )}
-      {bottom}
+      {!bare && bottom}
     </div>
   );
 }

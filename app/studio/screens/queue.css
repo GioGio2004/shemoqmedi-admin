@@ -3,64 +3,92 @@
    no bezel, transform/opacity motion; see docs/studio-glass.md. */
 
 /* ── Filter (sticky under the top bar) ──────────────────────────────────── */
-.st-queue-filter { position: sticky; top: calc(var(--st-safe-t) + var(--st-top-h)); z-index: 20; margin: 0 -16px; padding: 6px 16px 16px; }
+.st-queue-filter { position: sticky; top: calc(var(--st-safe-t) + var(--st-top-h)); z-index: 20; margin: 0 -16px; padding: 6px 16px 16px; background: var(--st-bg); }
 .st-queue-filter > .st-seg { width: 100%; }
 .st-queue-failed-link { display: inline; margin: -12px 0; padding: 12px 0; border: 0; background: none; font: inherit; color: var(--st-danger); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
-/* ── Feed: one column on phones, masonry (4px rows) from 640px ─────────── */
-.st-queue-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; transition: opacity .2s ease; }
+/* ── Feed: one column on phones, a grid with aligned rows from 640px ───── */
+/* Cards in a row share its height (their actions line up at the foot); three or four across on a laptop. */
+.st-queue-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; transition: opacity .2s ease; }
 .st-queue-feed[data-stale="true"] { opacity: .55; }
-@media (min-width: 640px) {
-  .st-queue-feed { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-rows: 4px; column-gap: 22px; row-gap: 0; align-items: start; }
-  .st-queue-feed > .st-queue-card { margin-bottom: 22px; }
-}
-@media (min-width: 900px) { .st-queue-feed { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } }
-.st-queue-feed.is-skel { grid-auto-rows: auto; row-gap: 22px; }
-.st-queue-skel { display: grid; gap: 14px; padding-bottom: 18px; border-radius: 30px; overflow: hidden; background: var(--st-glass); box-shadow: var(--st-ring); }
-.st-queue-skel-media { aspect-ratio: 4 / 5; border-radius: 0; }
+@media (min-width: 640px) { .st-queue-feed { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 28px 20px; } }
+.st-queue-skel { display: grid; gap: 10px; align-content: start; padding-bottom: 18px; border-radius: 24px; overflow: hidden; background: var(--st-glass); box-shadow: var(--st-ring), var(--st-shadow-sm); }
+.st-queue-skel > .st-queue-skel-media { aspect-ratio: 4 / 5; border-radius: 0; }
 .st-queue-skel > .st-skel-text { margin: 0 16px; }
+.st-queue-skel-media + .st-skel-text { margin-top: 6px; }
+.st-queue-skel > .st-queue-skel-short { width: 38%; }
 .st-queue-empty { max-width: 560px; }
 .st-queue-gone { margin-bottom: 16px; }
 
-/* ── Card ───────────────────────────────────────────────────────────────── */
-.st-queue-card { align-self: start; }
-.st-queue-card .st-card-body { gap: 4px; padding: 14px 16px 16px; }
-.st-queue-card .st-mchip[data-status="failed"] { color: var(--st-danger); }
-.st-queue-open { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; border-radius: 0 0 30px 30px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.st-queue-open:focus-visible { outline-offset: -3px; border-radius: 26px; }
-.st-queue-card > .st-card-body:first-child .st-queue-open { border-radius: 30px; }
-.st-queue-sub { margin: 0; font: 500 13px/1.3 var(--st-font); color: var(--st-ink-2); }
-.st-queue-card .st-card-text { margin: 4px 0 0; }
-.st-queue-card .st-card-error { margin: 6px 0 0; }
-.st-queue-card .st-card-error .st-sdot { transform: translateY(-1px); }
-.st-queue-line { margin-top: 8px; }
+/* ── Card: the picture flush on top with nothing over it, the text beneath ── */
+.st-card.st-queue-card { display: flex; flex-direction: column; border-radius: 24px; box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); transition: transform var(--dur-bouncy) var(--spring-bouncy), opacity .2s ease, box-shadow .3s ease; }
+@media (hover: hover) { .st-card.st-queue-card:hover { box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow); } }
+.st-queue-card .st-card-media { flex: none; container-type: inline-size; border-radius: 24px 24px 0 0; }
+/* A crisp edge where the picture meets the text (a white picture on light glass). */
+.st-queue-card .st-card-media::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: .5px; background: var(--st-hair); pointer-events: none; }
+/* In the grid, a picture taller than 4:5 (a story, a 9:16 video) shows at 4:5, centred, as the Instagram feed does; tap it for all of it. Phones show every shape whole. */
+@media (min-width: 640px) { .st-queue-card .st-car-slide { max-height: 125cqw; } }
+/* A post with no picture: its words stand where the picture would, so no card is an empty pane. */
+.st-queue-card .st-queue-words { display: flex; align-items: flex-start; justify-content: flex-start; width: 100%; aspect-ratio: 4 / 3; margin: 0; padding: 18px 18px 0; border: 0; text-align: left; color: var(--st-ink); background: var(--st-inset-bg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.st-queue-words > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font: 600 clamp(17px, 6cqw, 21px)/1.32 var(--st-font); letter-spacing: -.02em; }
+@media (min-width: 640px) {
+  .st-queue-card .st-queue-words { aspect-ratio: 1 / 1; }
+  .st-queue-words > span { -webkit-line-clamp: 8; }
+}
+.st-queue-card .st-card-body { display: flex; flex-direction: column; flex: 1 1 auto; gap: 0; padding: 14px 16px 16px; }
+/* The whole card opens the sheet: an invisible button under the text; the delete button and the actions sit above it. */
+.st-queue-open { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; border-radius: 0 0 24px 24px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.st-queue-card > .st-card-body:first-child .st-queue-open { border-radius: 24px; }
+.st-queue-card .st-queue-open:focus-visible { outline-offset: -3px; }
+/* A carousel's place: small dots in the gap under the picture (nothing is drawn over the picture itself). */
+.st-queue-pager { position: absolute; top: 5px; left: 16px; right: 16px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
+.st-queue-pager i { width: 5px; height: 5px; border-radius: 50%; background: var(--st-ink-3); transition: background-color .2s ease; }
+.st-queue-pager i[data-on] { background: var(--st-ink); }
+
+/* Title, with the quiet delete button at its right end. */
+.st-queue-head { display: flex; align-items: flex-start; gap: 8px; }
+.st-queue-card .st-card-title { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 17px/1.3 var(--st-font); letter-spacing: -.016em; color: var(--st-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.st-queue-del { position: relative; z-index: 2; flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -11px -12px -11px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--st-ink-2); --st-spot: var(--st-chip-bg); --st-ripple: var(--st-chip-bg); }
+.st-queue-del svg { width: 19px; height: 19px; }
+.st-queue-card .st-queue-del:focus-visible { color: var(--st-danger); outline-offset: -2px; }
+@media (hover: hover) { .st-queue-card .st-queue-del:hover:not(:disabled) { color: var(--st-danger); background: var(--st-chip-bg); } }
+
+/* One meta line: status · when · what it is, and the networks (on in ink, off faded). */
+.st-queue-meta { display: flex; align-items: flex-start; gap: 12px; margin-top: 4px; }
+.st-queue-facts { flex: 1 1 auto; min-width: 0; margin: 0; font: 500 13px/18px var(--st-font); color: var(--st-ink-2); overflow-wrap: anywhere; }
+.st-queue-status { font-weight: 600; color: var(--st-ink); }
+.st-queue-card[data-status="failed"] .st-queue-status { color: var(--st-danger); }
+.st-queue-sep { color: var(--st-ink-3); }
+.st-queue-nets { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 18px; }
+.st-queue-ng { display: grid; place-items: center; color: var(--st-ink); opacity: .26; }
+.st-queue-ng[data-on="true"] { opacity: 1; }
+
+/* Caption, the failed reason, the rejected note: two lines at most (the sheet has the rest). */
+.st-queue-card .st-card-text { margin: 8px 0 0; font: 400 14px/1.45 var(--st-font); color: var(--st-ink-2); }
+.st-queue-card .st-card-error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 8px 0 0; font: 500 13px/1.4 var(--st-font); overflow-wrap: anywhere; }
+.st-queue-card .st-queue-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 8px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* The actions, at the foot of the card (Pending.tsx shares .st-queue-actions). The row lets taps
+   between its buttons through to the card. */
 .st-queue-actions { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .st-queue-actions > .st-btn { flex: 1 1 0; padding: 0 14px; }
 .st-queue-actions > .st-note { flex-basis: 100%; }
-.st-queue-sent { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; font: 500 13px/1.3 var(--st-font); color: var(--st-ink-2); }
-.st-queue-sent > svg { flex: none; color: var(--st-ink); }
-.st-queue-sent > .st-btn { margin-left: auto; }
-
-/* The glass pill over the picture: network glyphs and when. */
-.st-queue-pill { position: absolute; left: 10px; bottom: 10px; z-index: 2; gap: 5px; height: 32px; padding: 0 12px 0 9px; pointer-events: none; max-width: calc(100% - 20px); }
-.st-queue-pill > .st-tnum { overflow: hidden; text-overflow: ellipsis; }
-.st-queue-ng { display: grid; place-items: center; opacity: .32; }
-.st-queue-ng[data-on="true"] { opacity: 1; }
-.st-queue-pill-sep { width: 1px; height: 12px; margin: 0 3px; flex: none; background: currentColor; opacity: .25; }
-.st-queue-card .st-dots { bottom: 15px; }
+.st-queue-card .st-queue-foot { margin-top: auto; padding-top: 14px; }
+.st-queue-card .st-queue-actions { pointer-events: none; }
+.st-queue-card .st-queue-actions > .st-btn { pointer-events: auto; }
 
 /* ── Carousel (card and sheet) ──────────────────────────────────────────── */
 .st-queue-car { position: relative; }
 .st-queue-car .st-car-slide:focus-visible { outline-offset: -4px; }
 .st-queue-car .st-car-slide img, .st-queue-car .st-car-slide video { -webkit-user-drag: none; }
-.st-queue-car .st-queue-car-nav { position: absolute; top: 50%; z-index: 2; width: 40px; height: 40px; margin-top: -20px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); opacity: 0; }
+.st-queue-car .st-queue-car-nav { position: absolute; top: 50%; z-index: 2; width: 40px; height: 40px; margin-top: -20px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); opacity: 0; }
 .st-queue-car .st-queue-car-nav.is-prev { left: 10px; }
 .st-queue-car .st-queue-car-nav.is-next { right: 10px; }
 .st-queue-car .st-queue-car-nav:disabled { display: none; }
 .st-queue-car .st-queue-car-nav:focus-visible { opacity: 1; }
 @media (hover: hover) { .st-queue-car:hover .st-queue-car-nav { opacity: 1; } }
 @media (hover: none) { .st-queue-car .st-queue-car-nav { display: none; } }
-.st-queue-play { position: absolute; left: 50%; top: 50%; z-index: 1; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring); pointer-events: none; }
+.st-queue-play { position: absolute; left: 50%; top: 50%; z-index: 1; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring); pointer-events: none; }
 
 /* The card picture flying into the sheet. */
 .st-queue-ghost { position: fixed; z-index: 10; margin: 0; object-fit: cover; border-radius: 26px; pointer-events: none; transform-origin: 0 0; will-change: transform; }
@@ -123,7 +151,7 @@
 .st-queue-pv-media { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .st-queue-pv-media img, .st-queue-pv-media video { display: block; width: 100%; height: auto; }
 .st-queue-pv-media:focus-visible { outline-offset: -3px; }
-.st-queue-pv-count { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font: 600 12px/1 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); pointer-events: none; }
+.st-queue-pv-count { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font: 600 12px/1 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-media-ink); background-color: var(--st-glass-media); pointer-events: none; }
 .st-queue-pv-dots { display: flex; justify-content: center; gap: 4px; padding-top: 8px; }
 .st-queue-pv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--st-pv-ink); opacity: .25; }
 .st-queue-pv-dots i:first-child { opacity: 1; }
@@ -167,7 +195,7 @@
 .st-qm-thumb { grid-area: thumb; position: relative; width: 64px; height: 80px; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--st-ph); box-shadow: var(--st-ring); cursor: zoom-in; }
 .st-qm-thumb img, .st-qm-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
 .st-qm-thumb:focus-visible { outline-offset: 2px; }
-.st-qm-play { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: none; }
+.st-qm-play { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); pointer-events: none; }
 .st-qm-tx { grid-area: tx; min-width: 0; }
 .st-qm-tx b { display: block; font: 600 15px/1.25 var(--st-font); }
 .st-qm-tx small { display: block; margin-top: 3px; font: 500 13px/1.35 var(--st-font); color: var(--st-ink-2); overflow-wrap: anywhere; }
@@ -205,7 +233,7 @@
 .st-qp-item:disabled { cursor: default; }
 .st-qp-item:disabled > img, .st-qp-item:disabled > video { opacity: .4; }
 .st-qp-check { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--st-pri-bg); color: var(--st-on-accent); box-shadow: var(--st-pri-shadow); }
-.st-qp-why { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); height: 22px; padding: 0 8px; border-radius: 999px; display: inline-flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 11px/1 var(--st-font); color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.st-qp-why { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); height: 22px; padding: 0 8px; border-radius: 999px; display: inline-flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 11px/1 var(--st-font); color: var(--st-media-ink); background-color: var(--st-glass-media); }
 .st-qp-device { display: grid; gap: 14px; justify-items: start; }
 .st-qp-device > .st-qp-grid { justify-self: stretch; }
 .st-qp-room { margin-top: -6px; }
@@ -214,7 +242,7 @@
 @media (prefers-reduced-motion: reduce) {
   .st-queue-pv-wrap > * { animation: none; }
   .st-queue-pv-bars b { animation: none; transform: scaleX(.4); }
-  .st-queue-feed { transition: none; }
+  .st-queue-feed, .st-queue-pager i { transition: none; }
   .st-qp-item, .st-qm-item { transition: none; }
 }
 

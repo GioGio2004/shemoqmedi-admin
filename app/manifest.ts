@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
+import { THEME_BG } from "@/components/studio/themeScript";
 import { isStudioHost } from "@/lib/hosts";
 
 // One Next app, two installable apps: the Studio and the admin. Reading the
@@ -30,6 +31,9 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   if (isStudioHost(host)) {
     return {
       ...COMMON,
+      // The Studio's off-white paper, so the launch screen matches the app.
+      theme_color: THEME_BG.light,
+      background_color: THEME_BG.light,
       name: "Shemoqmedi Studio",
       short_name: "Studio",
       description: "Design, schedule and publish Shemoqmedi's social posts.",

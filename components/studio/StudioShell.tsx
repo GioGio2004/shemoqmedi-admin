@@ -9,20 +9,18 @@ import { api } from "@/convex/_generated/api";
 import { useAdmin, type AdminState } from "@/components/admin/useAdmin";
 import { usePush, type Push } from "@/components/pwa/usePush";
 import { ADMIN_APP_ORIGIN } from "@/lib/hosts";
-import { AmbientProvider } from "./Ambient";
 import { PortalContext, TitleContext } from "./chrome";
 import { Droplet } from "./Droplet";
 import { useMedia } from "./hooks";
-import { ArrowIcon, BellIcon, GearIcon, HomeIcon, MoonIcon, PlusIcon, QueueIcon, SunIcon } from "./icons";
+import { ArrowIcon, BellIcon, GearIcon, HomeIcon, LibraryIcon, MoonIcon, PlusIcon, QueueIcon, SunIcon } from "./icons";
 import { useLiquid } from "./liquid";
 import { SettingsSheet } from "./SettingsSheet";
 import { setThemePref, syncThemeChrome, useTheme } from "./theme";
 import { StudioToasts } from "./Toasts";
 import { Skel } from "./ui";
 
-// The Studio's frame: the glass top bar (the page's large title collapses into
-// it), the floating tab bar (a left dock on wide screens), the ambient
-// background, the settings sheet, the toasts and the admin gate. Pages render
+// The Studio's frame: the top bar (the page's large title collapses into
+// it), the floating tab bar (a left rail on wide screens), the settings sheet, the toasts and the admin gate. Pages render
 // only for platform admins; a signed-out visitor goes to sign-in and comes
 // back to the same address.
 
@@ -51,27 +49,61 @@ const TABS = [
   { href: "/", label: "Home", Icon: HomeIcon },
   { href: "/queue", label: "Queue", Icon: QueueIcon },
   { href: "/create", label: "Create", Icon: PlusIcon },
+  { href: "/library", label: "Library", Icon: LibraryIcon },
   { href: "/reminders", label: "Reminders", Icon: BellIcon },
 ] as const;
+
+/**
+ * Where the nav is the left glass rail: wide, and tall enough to hold the rail
+ * (about 550px of it with the four tabs; they shrink towards 48px each, so a
+ * 540px window still fits it). Shorter screens, such as a large phone in
+ * landscape, keep the capsule and the full top bar. The rail's CSS block in
+ * app/studio/studio.css uses the same query.
+ */
+const RAIL = "(min-width: 900px) and (min-height: 540px)";
 
 function isCurrent(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
 
-function WaitingCount() {
-  const n = useQuery(api.social.waitingCount, {});
-  if (!n) return null;
+/**
+ * A tooltip for an icon-only control: it shows on hover (after a beat) and on
+ * keyboard focus. The control's own aria-label carries the name, so the tip
+ * is hidden from assistive tech. It sits beside the control, never inside it
+ * (the liquid controls clip their own overflow).
+ */
+function Tip({ text, children }: { text: string; children: ReactNode }) {
   return (
-    <span className="st-tab-count">
-      <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
-      <span className="sr-only">, {n} waiting</span>
+    <span className="st-tipw">
+      {children}
+      <span className="st-tip" aria-hidden="true">
+        {text}
+      </span>
     </span>
   );
 }
 
-/** The floating capsule (phones) or left dock (900px and up), with the droplet on the current page. */
-function TabBar({ path, admin, barRef }: { path: string; admin: boolean; barRef: React.RefObject<HTMLElement | null> }) {
-  const desk = useMedia("(min-width: 900px)");
+/**
+ * The floating capsule (phones) or the left glass rail (RAIL screens): the
+ * crow on top of the rail, the tabs with the droplet on the current page, the
+ * glossy Create, and on the rail the quieter app actions under a hairline.
+ * The tabs stay direct children of the nav: the droplet looks for them there.
+ */
+function TabBar({
+  path,
+  admin,
+  barRef,
+  adminHref,
+  onSettings,
+}: {
+  path: string;
+  admin: boolean;
+  barRef: React.RefObject<HTMLElement | null>;
+  adminHref: string;
+  onSettings: () => void;
+}) {
+  const desk = useMedia(RAIL);
+  const waiting = useQuery(api.social.waitingCount, admin ? {} : "skip") ?? 0;
   return (
     <nav ref={barRef} className="st-tabbar" aria-label="Studio">
       <Droplet track={barRef} active={path} axis={desk ? "y" : "x"} className="st-tab-drop" />
@@ -82,19 +114,38 @@ function TabBar({ path, admin, barRef }: { path: string; admin: boolean; barRef:
         const current = isCurrent(path, href) ? "page" : undefined;
         if (href === "/create") {
           return (
-            <Link key={href} href={href} className="st-tab-create" aria-current={current} aria-label={label} data-drop-skip="">
-              <Icon size={24} />
-            </Link>
+            <Tip key={href} text={label}>
+              <Link href={href} className="st-tab-create" aria-current={current} aria-label={label} data-drop-skip="">
+                <Icon />
+              </Link>
+            </Tip>
           );
         }
+        const count = href === "/queue" ? waiting : 0;
         return (
           <Link key={href} href={href} className="st-tab" aria-current={current}>
-            <Icon size={24} />
+            <span className="st-tab-ic">
+              <Icon />
+              {count > 0 && (
+                <span className="st-tab-count" aria-hidden="true">
+                  {count > 99 ? "99+" : count}
+                </span>
+              )}
+            </span>
             <span className="st-tab-label">{label}</span>
-            {href === "/queue" && admin && <WaitingCount />}
+            {count > 0 && <span className="sr-only">, {count} waiting</span>}
           </Link>
         );
       })}
+      <div className="st-dock-foot">
+        <ThemeButton className="st-icon-btn is-plain" />
+        <SettingsButton className="st-icon-btn is-plain" onOpen={onSettings} disabled={!admin} />
+        <Tip text="Admin">
+          <a className="st-icon-btn is-plain" href={`${adminHref}/dashboard`} target="_blank" rel="noopener noreferrer" aria-label="Admin, opens in a new tab">
+            <ArrowIcon />
+          </a>
+        </Tip>
+      </div>
     </nav>
   );
 }
@@ -120,7 +171,7 @@ function useSignedOutRedirect() {
 /**
  * Scrolling: the top bar's glass and small title fade in as the large title
  * passes under it, the large title stretches on overscroll, and the tab bar
- * compacts while scrolling down (phones). Written straight to the elements.
+ * compacts while scrolling down (the capsule only). Written straight to the elements.
  */
 function useScrollChrome(glass: React.RefObject<HTMLElement | null>, small: React.RefObject<HTMLElement | null>, bar: React.RefObject<HTMLElement | null>, path: string) {
   useEffect(() => {
@@ -138,7 +189,7 @@ function useScrollChrome(glass: React.RefObject<HTMLElement | null>, small: Reac
       large?.style.setProperty("transform", y < 0 ? `scale(${(1 + Math.min(0.12, -y / 600)).toFixed(4)})` : "");
       const b = bar.current;
       if (b) {
-        const desk = window.matchMedia("(min-width: 900px)").matches;
+        const desk = window.matchMedia(RAIL).matches;
         if (desk || y < 60 || y < last - 6) b.classList.remove("is-compact");
         else if (y > last + 6 && y > 120) b.classList.add("is-compact");
       }
@@ -158,21 +209,34 @@ function useScrollChrome(glass: React.RefObject<HTMLElement | null>, small: Reac
   }, [glass, small, bar, path]);
 }
 
-function ThemeButton() {
+function ThemeButton({ className = "st-icon-btn" }: { className?: string }) {
   const theme = useTheme();
   const dark = theme === "dark";
   return (
-    <button
-      type="button"
-      className="st-icon-btn"
-      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-      onClick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setThemePref(dark ? "light" : "dark", { x: r.left + r.width / 2, y: r.top + r.height / 2 });
-      }}
-    >
-      {dark ? <SunIcon /> : <MoonIcon />}
-    </button>
+    <Tip text={dark ? "Light mode" : "Dark mode"}>
+      <button
+        type="button"
+        className={className}
+        aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setThemePref(dark ? "light" : "dark", { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        }}
+      >
+        {dark ? <SunIcon /> : <MoonIcon />}
+      </button>
+    </Tip>
+  );
+}
+
+/** Settings: disabled until the visitor is known to be an admin. */
+function SettingsButton({ className = "st-icon-btn", onOpen, disabled }: { className?: string; onOpen: () => void; disabled: boolean }) {
+  return (
+    <Tip text="Settings">
+      <button type="button" className={className} aria-label="Settings" onClick={onOpen} disabled={disabled}>
+        <GearIcon />
+      </button>
+    </Tip>
   );
 }
 
@@ -180,6 +244,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
   const path = studioPath(usePathname());
   const admin = useAdmin();
   const [settings, setSettings] = useState(false);
+  const openSettings = () => setSettings(true);
   const admins = useSyncExternalStore(noSubscribe, adminOrigin, () => ADMIN_APP_ORIGIN);
   useSignedOutRedirect();
   const isAdmin = admin.kind === "admin";
@@ -199,7 +264,18 @@ export function StudioShell({ children }: { children: ReactNode }) {
       <TitleContext.Provider value={setTitle}>
         <PortalContext.Provider value={portal}>
           <div className="st" ref={root}>
-            <AmbientProvider>
+            {/* The nav comes before the page: the keyboard and VoiceOver can jump past it. */}
+            <a
+              href="#st-main"
+              className="st-skip"
+              onClick={(e) => {
+                e.preventDefault();
+                document.getElementById("st-main")?.focus();
+              }}
+            >
+              Skip to content
+            </a>
+              {/* Phones: crow + Studio, the small title, the theme and Settings buttons. With the rail only the small title; the rail carries the rest. */}
               <header className="st-top">
                 <div ref={glass} className="st-top-glass" aria-hidden="true" />
                 <div className="st-top-in">
@@ -211,23 +287,18 @@ export function StudioShell({ children }: { children: ReactNode }) {
                     {title}
                   </p>
                   <div className="st-top-actions">
-                    <a className="st-icon-btn st-top-link" href={`${admins}/dashboard`} target="_blank" rel="noopener noreferrer" aria-label="Admin, opens in a new tab">
-                      <ArrowIcon />
-                    </a>
                     <ThemeButton />
-                    <button type="button" className="st-icon-btn" aria-label="Settings" onClick={() => setSettings(true)} disabled={!isAdmin}>
-                      <GearIcon />
-                    </button>
+                    <SettingsButton onOpen={openSettings} disabled={!isAdmin} />
                   </div>
                 </div>
               </header>
-              <main className="st-main">{isAdmin ? children : admin.kind === "loading" ? <ShellSkeleton /> : <AccessNotice state={admin} />}</main>
-              <TabBar path={path} admin={isAdmin} barRef={bar} />
+              {/* Before the page in the focus order: on wide screens the rail is the app's sidebar. */}
+              <TabBar path={path} admin={isAdmin} barRef={bar} adminHref={admins} onSettings={openSettings} />
+              <main id="st-main" className="st-main" tabIndex={-1}>{isAdmin ? children : admin.kind === "loading" ? <ShellSkeleton /> : <AccessNotice state={admin} />}</main>
               {isAdmin && <SettingsSheet open={settings} onClose={() => setSettings(false)} adminOrigin={admins} />}
               {isAdmin && <PushProbe onChange={setPush} />}
               <StudioToasts />
               <div ref={setPortal} className="st-portal" />
-            </AmbientProvider>
           </div>
         </PortalContext.Provider>
       </TitleContext.Provider>

@@ -1,7 +1,7 @@
 // How the APIs describe media rows: their role (from where they were stored),
 // folder, size and, for a Studio mockup, what it was made from. Shared by the
 // MCP tools (mcp.ts list_media, find_reel, get_post) and the Studio's queries
-// (media.ts, social.ts get).
+// (media.ts recentSocial / library / libraryByIds, social.ts get).
 
 import { v, type Infer } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
@@ -84,6 +84,52 @@ export const mediaEntryWithMockup = v.object({ ...mediaEntry.fields, mockup: med
 export async function mockupViewOf(ctx: QueryCtx, row: Doc<"media">) {
   if (!row.mockupOf || !row.mockup) return null;
   return { sourceUrl: await mediaUrl(ctx, row.mockupOf), settings: row.mockup };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The Studio's library: everything Giorgi uploaded or made, to use again
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type LibraryKind = "image" | "video";
+
+/** How many items media.library returns when asked for none, and the most it returns. */
+export const LIBRARY_LIMIT_DEFAULT = 60;
+export const LIBRARY_LIMIT_MAX = 200;
+
+/** The largest video a post can carry (an MP4; Instagram and Facebook fetch it from R2). Also lib/studio/postVideo.ts POST_VIDEO_MAX_BYTES. */
+export const SOCIAL_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Whether a media row is in the Studio's library (media.library,
+ * libraryByIds): a valid picture in /social/graphics (device uploads,
+ * pictures made in a scene, older renders) or /social/carousels (older
+ * slides), or a valid video under /social/ that a post can carry: an MP4 of
+ * SOCIAL_VIDEO_MAX_BYTES or less (device uploads, videos made in a scene,
+ * reels; not the removed reel editor's MOV / WebM or oversized clips). A
+ * mockup's source stays in: it is the original upload. Listing screenshots
+ * and preview videos never are. With `kind`, only that kind.
+ */
+export function isLibraryRow(row: Pick<Doc<"media">, "filePath" | "kind" | "invalid" | "contentType" | "size">, kind?: LibraryKind) {
+  if (row.invalid) return false;
+  if (kind && row.kind !== kind) return false;
+  if (row.kind === "video") return row.filePath.startsWith("/social/") && row.contentType === "video/mp4" && row.size <= SOCIAL_VIDEO_MAX_BYTES;
+  const role = roleOf(row);
+  return role === "graphic" || role === "carousel";
+}
+
+/** media.library's limit: a whole number from 1 to LIBRARY_LIMIT_MAX (LIBRARY_LIMIT_DEFAULT when absent or not a number). */
+export function libraryLimit(limit: number | undefined) {
+  if (limit === undefined || !Number.isFinite(limit)) return LIBRARY_LIMIT_DEFAULT;
+  return Math.min(Math.max(Math.floor(limit), 1), LIBRARY_LIMIT_MAX);
+}
+
+/** One library item: the media entry, a video's length (null when unknown or a picture) and its scene recipe (null when not made in a scene). */
+export const libraryItem = v.object({ ...mediaEntry.fields, durationSec: v.union(v.number(), v.null()), mockup: mediaMockupView });
+export type LibraryItemView = Infer<typeof libraryItem>;
+
+/** A media row as a library item. */
+export async function libraryItemOf(ctx: QueryCtx, row: Doc<"media">): Promise<LibraryItemView> {
+  return { ...mediaEntryOf(row), durationSec: row.durationSec ?? null, mockup: await mockupViewOf(ctx, row) };
 }
 
 /** The media row behind a URL: a valid one first, one with a mockup recipe first among those. */

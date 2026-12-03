@@ -140,7 +140,7 @@ All deletes go through `deleteMedia` in `convex/lib/media.ts`. It deletes the `m
 | ImageKit signature | 30 minutes | `signUpload` |
 | R2 upload URL | 15 minutes | `presignPut` |
 | Studio post picture | JPEG or PNG, 5 MB, at most 4096 px wide and 8192 px tall | `media.registerSocial` |
-| Studio post video | MP4, 100 MB | `SOCIAL_VIDEO_MAX_BYTES` in `convex/media.ts` |
+| Studio post video | MP4, 100 MB | `SOCIAL_VIDEO_MAX_BYTES` in `convex/lib/mediaEntry.ts` (exported from `convex/media.ts` too) |
 
 The browser limits and the server limits must stay in sync. The comments in `lib/imagekitUpload.ts` and `lib/videoUpload.ts` say which `LIMITS` value each one mirrors.
 
@@ -151,7 +151,7 @@ The Studio stores its post pictures on ImageKit, in `/social/graphics/`. They ar
 - `media.socialUploadAuth` signs the upload (admins only). The server names the file and fixes the folder.
 - `media.registerSocial` records it. It only accepts JPEG or PNG files in that folder, within the limits above, and schedules the same `media.verify` check.
 - For a scene picture it also takes `source` (the screenshot's URL) and `mockup` (the scene settings). When we hold the source (a listing screenshot or a Studio upload), the row gets `mockupOf` and `mockup`, so the picture can be opened and changed again.
-- `media.recentSocial` lists the Studio's pictures newest first. Each one says whether it is a mockup. A mockup's source screenshot is never listed.
+- `media.library` lists the Studio's library newest first: these pictures (a mockup's source included) and the post videos below (MP4s of 100 MB or less). Each item says whether it was made in a scene. `media.libraryByIds` reads items by id (Create's `/create?add=` link). `media.recentSocial` (pictures only) is kept, but no Studio screen uses it.
 
 Post videos ("Upload video" in the Studio) go to R2:
 

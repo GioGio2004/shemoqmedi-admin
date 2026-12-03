@@ -28,13 +28,14 @@ To run the Studio locally, start the dev server and open `http://studio.localhos
 
 ## The tabs
 
-`StudioShell` draws the frame: a glass top bar, the floating tab bar (a left dock on screens 900px and wider), the ambient background, toasts and the settings sheet. The tabs are:
+`StudioShell` draws the frame: a solid top bar, the floating tab bar (a left dock on screens 900px and wider), toasts and the settings sheet. The tabs are:
 
 | Tab | Path | Page component |
 | --- | --- | --- |
 | Home | `/` | `components/studio/home/Home.tsx` |
 | Queue | `/queue` | `components/studio/queue/Queue.tsx` |
 | Create | `/create` | `components/studio/create/Create.tsx` |
+| Library | `/library` | `components/studio/library/Library.tsx` |
 | Reminders | `/reminders` | `components/studio/reminders/Reminders.tsx` |
 
 The Queue tab shows a count of waiting posts (`social.waitingCount`). Any other path on the Studio host falls into `app/studio/[...rest]/page.tsx`, which shows the Studio's own not-found page inside the frame.
@@ -77,7 +78,7 @@ The post sheet has a Media section (`components/studio/queue/MediaEditor.tsx`). 
 
 Under the list:
 
-- **Add pictures** opens `PickSheet.tsx`. It offers the listing's screenshots and preview video, recent Studio pictures (`media.recentSocial`), or an image from the device.
+- **Add pictures or videos** opens `PickSheet.tsx`. It offers the listing's screenshots and preview video, the library (every picture and video uploaded or made in the Studio, `media.library`), or an image from the device.
 - **Upload video** takes a video from the device (see Create below).
 - The **Feed / Story** switch changes where the post shows.
 

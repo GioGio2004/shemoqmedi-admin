@@ -10,11 +10,11 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { NETWORK_LABEL, NETWORK_SHORT, type Network } from "@/lib/studio/captions";
 import { KIND_LABEL, nextScheduled } from "@/lib/studio/queue";
 import { formatTbilisi, relativeTime } from "@/lib/studio/time";
-import { useAmbient } from "../Ambient";
 import { ArrowIcon, BellIcon, ExternalIcon, PlusIcon, ReelIcon } from "../icons";
 import { useNow } from "../hooks";
 import { Lightbox } from "../Lightbox";
 import { PushSwitch, PUSH_WORD } from "../PushSwitch";
+import { formatWord } from "../queue/view";
 import { useStudioPush } from "../StudioShell";
 import { PageHead, Skel } from "../ui";
 import { FadeImg, firstImage, StoryIcon, Thumb } from "./media";
@@ -45,8 +45,6 @@ export function Home() {
   const scheduled = useQuery(api.social.queue, { status: "scheduled" });
   const recent = useQuery(api.social.recent, { limit: 5 });
   const next = scheduled ? nextScheduled(scheduled) : undefined;
-  // The background: the next post's picture and what went out last.
-  useAmbient([next ? firstImage(next)?.url : null, ...(recent ?? []).map((p) => firstImage(p)?.url)]);
 
   return (
     <div className="st-home">
@@ -223,6 +221,12 @@ function ChannelsTile({ now }: { now: number }) {
   );
 }
 
+/** A published card's meta line, worded like the queue card's: "Yesterday 14:00 · 4 pictures". Nothing goes over the picture. */
+function pubMeta(post: Post, now: number) {
+  const parts = [post.sentAt ? formatTbilisi(post.sentAt, now) : null, formatWord(post)].filter((f): f is string => !!f);
+  return parts.length ? parts.join(" · ") : (KIND_LABEL[post.kind] ?? post.kind);
+}
+
 function sentLinks(post: Post) {
   return post.results.filter((r) => r.status === "sent" && r.url);
 }
@@ -270,17 +274,15 @@ function RecentSection({ now, recent }: { now: number; recent: Post[] | undefine
                       <Thumb item={firstImage(p) ?? media[0]} />
                     </button>
                   ) : (
-                    <span className="st-home-pic-none">{KIND_LABEL[p.kind] ?? "Post"}</span>
+                    <span className="st-home-pic-none">
+                      <span>{label}</span>
+                    </span>
                   )}
-                  <div className="st-media-top" aria-hidden="true">
-                    <span className="st-mchip">{p.placement === "story" ? "Story" : media.length === 1 && media[0].kind === "video" ? "Video" : (KIND_LABEL[p.kind] ?? p.kind)}</span>
-                    {media.length > 1 && <span className="st-mchip">{media.length}</span>}
-                  </div>
                 </div>
                 <div className="st-card-body">
                   <Link href={`/queue?status=sent&post=${p.id}`} className="st-home-pub-link">
                     <span className="st-home-pub-title">{label}</span>
-                    <span className="st-home-pub-meta">{p.sentAt ? formatTbilisi(p.sentAt, now) : (KIND_LABEL[p.kind] ?? p.kind)}</span>
+                    <span className="st-home-pub-meta">{pubMeta(p, now)}</span>
                   </Link>
                   {sentLinks(p).length > 0 && (
                     <span className="st-badge-links">

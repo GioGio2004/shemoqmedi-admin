@@ -38,8 +38,10 @@ Contract: docs/post-editing.md. Pictures are images as they are or
 photo-mockup scene pictures drawn in the browser (the Cover tool,
 `lib/mockup`, `lib/studio/postImage.ts`), with the site's award badge;
 videos are uploaded as they are (`lib/studio/postVideo.ts`). Backend:
-`media.socialUploadAuth`, `media.registerSocial`, `media.recentSocial`,
-`media.socialVideoUploadUrl`, `media.registerSocialVideo`.
+`media.socialUploadAuth`, `media.registerSocial`, `media.library`,
+`media.libraryByIds`, `media.socialVideoUploadUrl`,
+`media.registerSocialVideo` (`media.recentSocial` is kept but no Studio
+screen uses it since the library).
 
 ## WS4: PWA, push, mobile admin (owner of: convex/push.ts (+ "use node" helpers),
 convex/reminders.ts, schema tables pushSubscriptions + reminders, hooks in

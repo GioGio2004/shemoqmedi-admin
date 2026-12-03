@@ -10,7 +10,7 @@ import { cleanDuration, deleteMedia, isAdminUser, mediaUrl, vMediaId, type Media
 import { R2_LISTING_KEY, R2_SOCIAL_KEY, deleteObject, headObject, presignPut, r2Configured, r2PublicUrl } from "./lib/r2";
 import { vMockup } from "./lib/mockup";
 import { UPLOAD_V2_URL, safeSegment, signUploadParams, uploadChecks } from "./lib/imagekitSign";
-import { mediaEntryOf, mediaEntryWithMockup, mockupViewOf, roleOf, rowByUrl } from "./lib/mediaEntry";
+import { SOCIAL_VIDEO_MAX_BYTES, isLibraryRow, libraryItem, libraryItemOf, libraryLimit, mediaEntryOf, mediaEntryWithMockup, mockupViewOf, roleOf, rowByUrl } from "./lib/mediaEntry";
 
 // Media pipeline. Screenshots go to ImageKit, preview videos to Cloudflare R2.
 //
@@ -242,8 +242,8 @@ export const registerSocial = mutation({
 // Post videos on R2 (the Studio's "Upload video")
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The largest video a post can carry (an MP4; Instagram and Facebook fetch it from R2). */
-export const SOCIAL_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+/** The largest video a post can carry (defined in lib/mediaEntry.ts, which the library's filter shares). */
+export { SOCIAL_VIDEO_MAX_BYTES };
 const SOCIAL_VIDEO_FOLDER = "social/uploads";
 
 /** Admin: a presigned URL for one direct browser → R2 upload of a post video (an MP4 of 100 MB or less; valid 15 minutes). */
@@ -662,7 +662,15 @@ export const registerInternal = internalMutation({
 // Recent post pictures (the Studio's post editor)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** How far back recentSocial looks (newest rows first); the media table has no role index. */
+/**
+ * How far back recentSocial and library look (newest rows first); the media
+ * table has no role index.
+ * TODO: older Studio files drop out of the library once listing screenshots
+ * and preview videos push them past this window, with nothing to say so. Add
+ * an index that reads only Studio files (a `studio` flag, or a stored folder
+ * with `by_folder`), set in registerSocial and registerSocialVideo with a
+ * backfill, and page media.library over it (docs/post-editing.md section 4).
+ */
 const RECENT_SCAN = 2000;
 
 /**
@@ -670,6 +678,8 @@ const RECENT_SCAN = 2000;
  * (/social/graphics: mockups, device uploads and older renders; older carousel
  * slides too), each saying whether it is a mockup. Never invalid files or
  * videos, and never a mockup's source screenshot. Limit 1-100 (default 30).
+ * No Studio screen uses it since the library (media.library) replaced the
+ * post editor's Recent tab; kept for scripts and outside callers.
  */
 export const recentSocial = query({
   args: { limit: v.optional(v.number()) },
@@ -687,6 +697,61 @@ export const recentSocial = query({
       })
       .slice(0, n);
     return await Promise.all(picked.map(async (row) => ({ ...mediaEntryOf(row), mockup: await mockupViewOf(ctx, row) })));
+  },
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The library: every picture and video uploaded or made in the Studio, to use
+// again without uploading it again (Create, the post editor)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const vLibraryKind = v.union(v.literal("image"), v.literal("video"));
+
+/**
+ * Admin: the Studio's library, newest first (lib/mediaEntry.ts isLibraryRow):
+ * post pictures in /social/graphics and /social/carousels, and MP4 videos of
+ * 100 MB or less under /social/ (device uploads, videos made in a scene,
+ * reels; not the removed reel editor's MOV / WebM clips). Unlike
+ * recentSocial, a mockup's source is in (it is the original upload). Never
+ * invalid files, listing screenshots or preview videos. Each item has its
+ * video length and scene recipe. Looks through the newest RECENT_SCAN rows;
+ * `more` says more items match past `limit` (1-200, default 60).
+ */
+export const library = query({
+  args: { kind: v.optional(vLibraryKind), limit: v.optional(v.number()) },
+  returns: v.object({ items: v.array(libraryItem), more: v.boolean() }),
+  handler: async (ctx, { kind, limit }) => {
+    await requireAdmin(ctx);
+    const n = libraryLimit(limit);
+    const rows = await ctx.db.query("media").order("desc").take(RECENT_SCAN);
+    const matching = rows.filter((row) => isLibraryRow(row, kind));
+    const items = await Promise.all(matching.slice(0, n).map((row) => libraryItemOf(ctx, row)));
+    return { items, more: matching.length > n };
+  },
+});
+
+/** The most ids libraryByIds reads (a post holds 10 at most). */
+export const LIBRARY_BY_IDS_MAX = 10;
+
+/**
+ * Admin: library items by id, in the order asked (Create's
+ * "/create?add=<id>,<id>"). Ids are plain strings, so a stale or mistyped
+ * link is skipped rather than failing the page: ids that are not media ids,
+ * missing rows, invalid files and rows outside the library are left out, a
+ * repeated id counts once, and only the first LIBRARY_BY_IDS_MAX are read.
+ */
+export const libraryByIds = query({
+  args: { ids: v.array(v.string()) },
+  returns: v.array(libraryItem),
+  handler: async (ctx, { ids }) => {
+    await requireAdmin(ctx);
+    const out = [];
+    for (const raw of [...new Set(ids)].slice(0, LIBRARY_BY_IDS_MAX)) {
+      const id = ctx.db.normalizeId("media", raw);
+      const row = id ? await ctx.db.get(id) : null;
+      if (row && isLibraryRow(row)) out.push(await libraryItemOf(ctx, row));
+    }
+    return out;
   },
 });
 

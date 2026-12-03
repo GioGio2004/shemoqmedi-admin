@@ -4,27 +4,30 @@ import { useId, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { CheckIcon } from "../icons";
+import { LibraryFilter, LibraryGrid, clockDuration, useLibrary, type LibraryFilterValue, type LibraryItem } from "../library/LibraryGrid";
 import { ikUrl } from "../media";
 import { Segmented, Sheet, SheetError, Skel } from "../ui";
-import { PlayGlyph } from "./glyphs";
-import { MEDIA_MAX, storyItemProblem, type Picked, type PostDetailData } from "./mediaEdit";
+import { MEDIA_MAX, STORY_VIDEO_MIN, isStoryShape, storyItemProblem, type Picked, type PostDetailData } from "./mediaEdit";
 import { uploadDeviceImage } from "./upload";
 
 export type PickMode = { type: "add" } | { type: "replace"; index: number };
-type Source = "renders" | "listing" | "device";
+type Source = "library" | "listing" | "device";
 
 /**
- * Picks pictures for a post: recent Studio pictures (newest first: mockups
- * and uploads), the listing's current screenshots and preview video, or an
+ * Picks pictures and videos for a post: the library (everything uploaded or
+ * made in the Studio, newest first, media.library: All / Pictures / Videos,
+ * "Show more"), the listing's current screenshots and preview video, or an
  * image from the device (uploaded to ImageKit at once, then shown as a tile
  * to pick like the others). Add takes several (up to the post's 10); Replace
- * takes one. A story only takes a 9:16 item. Only the Add / Replace button
- * saves (`onPick`); the sheet stays open with the reason when it fails.
+ * takes one. A story only takes a 9:16 item (3 to 60 s for a video). Only the
+ * Add / Replace button saves (`onPick`); the sheet stays open with the reason
+ * when it fails.
  */
 export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: { open: boolean; mode: PickMode; post: PostDetailData; title: string; resets: string | null; onClose: () => void; onPick: (items: Picked[]) => Promise<void> }) {
   const uid = useId();
-  const first: Source = post.listing ? "listing" : "renders";
+  const first: Source = post.listing ? "listing" : "library";
   const [source, setSource] = useState<Source>(first);
+  const [filter, setFilter] = useState<LibraryFilterValue>("all");
   const [chosen, setChosen] = useState<Picked[]>([]);
   const [uploaded, setUploaded] = useState<Picked[]>([]);
   const [busy, setBusy] = useState<"save" | "upload" | null>(null);
@@ -35,6 +38,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
     setWasOpen(open);
     if (open) {
       setSource(first);
+      setFilter("all");
       setChosen([]);
       setUploaded([]);
       setError(null);
@@ -44,22 +48,24 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
   const finalAuth = useAction(api.media.socialUploadAuth);
   const register = useMutation(api.media.registerSocial);
 
-  const renders = useQuery(api.media.recentSocial, open && source === "renders" ? { limit: 40 } : "skip");
+  const lib = useLibrary(filter, open && source === "library");
   const listing = useQuery(api.social.listingMedia, open && source === "listing" && post.listing ? { id: post.id } : "skip");
 
   const story = post.placement === "story";
   const replacing = mode.type === "replace";
   const room = replacing ? 1 : Math.max(0, (story ? 1 : MEDIA_MAX) - post.media.length);
   const inPost = new Set(post.media.map((m) => m.url));
+  // Once nothing more fits, the tiles not picked can't be picked (Replace swaps instead).
+  const fullReason = replacing || chosen.length < room ? null : room === 0 ? (story ? "A story has one already." : `This post has ${MEDIA_MAX} already.`) : "That's all that fits. Tap a picked one to remove it.";
+  const whyNot = story ? storyWhy : undefined;
 
-  const options: Picked[] | undefined =
-    source === "renders"
-      ? renders?.map((r) => ({ kind: "image" as const, url: r.url, role: r.mockup ? "mockup" : r.role, width: r.width ?? null, height: r.height ?? null, mockup: r.mockup, mediaId: r.id }))
-      : source === "listing"
-        ? listing?.map((l) => ({ kind: l.kind, url: l.url, role: l.role === "preview" ? "preview" : "screenshot", width: l.width, height: l.height, durationSec: l.durationSec }))
-        : uploaded;
+  // The library's picks, by id (a pick is kept by its URL).
+  const chosenUrls = new Set(chosen.map((c) => c.url));
+  const libSelected = new Set<string>((lib.items ?? []).filter((x) => chosenUrls.has(x.url)).map((x) => x.id));
+  const listingPicks: Picked[] | undefined = listing?.map((l) => ({ kind: l.kind, url: l.url, role: l.role === "preview" ? "preview" : "screenshot", width: l.width, height: l.height, durationSec: l.durationSec }));
 
   function toggle(p: Picked) {
+    if (busy) return;
     setError(null);
     if (replacing) {
       setChosen((c) => (c[0]?.url === p.url ? [] : [p]));
@@ -106,7 +112,7 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
 
   const sources = [
     ...(post.listing ? [{ value: "listing" as const, label: "Listing", id: `${uid}-t-listing`, controls: `${uid}-panel` }] : []),
-    { value: "renders" as const, label: "Recent", id: `${uid}-t-renders`, controls: `${uid}-panel` },
+    { value: "library" as const, label: "Library", id: `${uid}-t-library`, controls: `${uid}-panel` },
     { value: "device" as const, label: "Upload", id: `${uid}-t-device`, controls: `${uid}-panel` },
   ];
 
@@ -123,98 +129,200 @@ export function PickSheet({ open, mode, post, title, resets, onClose, onPick }: 
     </>
   );
 
-  const grid = (list: Picked[], label: string) => (
-    <ul className="st-qp-grid" aria-label={label}>
-      {list.map((p) => {
-        const on = chosen.some((c) => c.url === p.url);
-        const already = inPost.has(p.url);
-        const problem = story ? storyItemProblem(p) : null;
-        const full = !on && !replacing && chosen.length >= room;
-        const why = already ? "In this post" : problem ? "Not 9:16" : null;
-        return (
-          <li key={p.url}>
-            <button
-              type="button"
-              className="st-qp-item"
-              aria-pressed={on}
-              disabled={any || !!why || full}
-              onClick={() => toggle(p)}
-              title={problem ?? undefined}
-              aria-label={p.kind === "video" ? describe(p) : undefined}
-            >
-              {p.kind === "video" ? (
-                <>
-                  <video src={p.url} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} />
-                  <span className="st-qm-play" aria-hidden="true">
-                    <PlayGlyph size={16} />
-                  </span>
-                </>
-              ) : (
-                <img src={ikUrl(p.url, 320)} alt={describe(p)} loading="lazy" decoding="async" draggable={false} />
-              )}
-              {on && (
-                <span className="st-qp-check" aria-hidden="true">
-                  <CheckIcon size={16} />
-                </span>
-              )}
-              {why && <span className="st-qp-why">{why}</span>}
-              {!why && p.mockup && <span className="st-qp-why">Mockup</span>}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
+  const pickGrid = (list: Picked[], label: string) => <PickGrid list={list} label={label} chosen={chosenUrls} inPost={inPost} whyNot={whyNot} fullReason={fullReason} onToggle={toggle} />;
 
   return (
-    <Sheet open={open} onClose={onClose} title={mode.type === "replace" ? `Replace item ${mode.index + 1}` : "Add images"} subtitle={title} size="large" footer={footer}>
+    <Sheet open={open} onClose={onClose} title={mode.type === "replace" ? `Replace item ${mode.index + 1}` : "Add pictures and videos"} subtitle={title} size="large" wide footer={footer}>
       <div className="st-qp">
         <Segmented block label="Where from" value={source} onChange={(s) => setSource(s)} options={sources} />
         <SheetError error={error} />
         {resets && <p className="st-note">{resets}</p>}
 
         <div id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-t-${source}`} className="st-qp-panel">
-          {source === "device" ? (
-            <div className="st-qp-device">
-              <p className="st-note">A JPEG, PNG, WebP or HEIC photo. It is resized to 4096 px wide at most and kept under 5 MB.{story ? " A story needs 9:16 (1080x1920)." : ""}</p>
-              <input
-                ref={file}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => {
-                  const f = e.currentTarget.files?.[0];
-                  e.currentTarget.value = "";
-                  if (f) upload(f);
-                }}
+          {source === "library" ? (
+            <div className="st-stack">
+              <LibraryFilter value={filter} onChange={setFilter} />
+              <LibraryGrid
+                items={lib.items}
+                more={lib.more}
+                loadingMore={lib.loadingMore}
+                onMore={lib.onMore}
+                capped={lib.capped}
+                mode="select"
+                label="Your uploads, newest first"
+                filter={filter}
+                selected={libSelected}
+                onToggle={(x) => toggle(pickedFromLibrary(x))}
+                disabledReason={whyNot}
+                added={inPost}
+                fullReason={fullReason}
               />
-              <button type="button" className="st-btn" onClick={() => file.current?.click()} disabled={any} data-busy={busy === "upload"}>
-                {uploaded.length ? "Choose another image" : "Choose an image"}
-              </button>
-              {uploaded.length > 0 && grid(uploaded, "Uploaded images")}
             </div>
-          ) : options === undefined ? (
-            <div className="st-qp-grid" aria-hidden="true">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Skel key={i} className="st-qp-skel" />
-              ))}
+          ) : source === "device" ? (
+            <div className="st-stack">
+              <div className="st-qp-device">
+                <p className="st-note">A JPEG, PNG, WebP or HEIC photo. It is resized to 4096 px wide at most and kept under 5 MB.{story ? " A story needs 9:16 (1080x1920)." : ""}</p>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.currentTarget.files?.[0];
+                    e.currentTarget.value = "";
+                    if (f) upload(f);
+                  }}
+                />
+                <button type="button" className="st-btn" onClick={() => file.current?.click()} disabled={any} data-busy={busy === "upload"}>
+                  {uploaded.length ? "Choose another image" : "Choose an image"}
+                </button>
+              </div>
+              {uploaded.length > 0 && pickGrid(uploaded, "Uploaded pictures")}
             </div>
-          ) : options.length === 0 ? (
-            <p className="st-note">{source === "listing" ? "This listing has no screenshots yet." : "No Studio pictures yet. Make one in Create, or upload an image."}</p>
+          ) : listingPicks === undefined ? (
+            <div className="st-lib" aria-busy="true">
+              <ul className="st-lib-grid" aria-label="Listing pictures, loading">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <li key={i} className="st-lib-skel-tile" aria-hidden="true">
+                    <Skel className="st-lib-skel" />
+                    <Skel className="st-lib-skel-line" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : listingPicks.length === 0 ? (
+            <p className="st-note">This listing has no screenshots yet.</p>
           ) : (
-            grid(options, source === "listing" ? "Listing screenshots" : "Recent Studio pictures, newest first")
+            pickGrid(listingPicks, "Listing screenshots and video")
           )}
         </div>
 
-        {!replacing && <p className="st-note st-qp-room">{room === 0 ? (story ? "A story has one picture already." : `This post has ${MEDIA_MAX} already.`) : story ? "A story takes one 9:16 picture." : `Up to ${room} more.`}</p>}
+        {!replacing && <p className="st-note st-qp-room">{room === 0 ? (story ? "A story has one picture already." : `This post has ${MEDIA_MAX} already.`) : story ? "A story takes one 9:16 picture or video." : `Up to ${room} more.`}</p>}
       </div>
     </Sheet>
   );
 }
 
+/**
+ * A library item as a pick: one made in a scene is a "mockup" (with its
+ * recipe, so its scene can be edited), an uploaded video a "video", the rest
+ * keep their role ("graphic", "carousel", "reel"). A scene file whose source
+ * is gone (deleted, or it failed its check) is a plain file: a new scene
+ * would otherwise be drawn around the old scene picture.
+ */
+function pickedFromLibrary(x: LibraryItem): Picked {
+  const mockup = x.mockup?.sourceUrl ? x.mockup : null;
+  const role = mockup ? "mockup" : x.kind === "video" && x.role === "other" ? "video" : x.role;
+  return { kind: x.kind, url: x.url, role, width: x.width, height: x.height, durationSec: x.durationSec, mockup, mediaId: x.id };
+}
+
+/** The short reason under a tile a story can't take (storyItemProblem), or null. */
+function storyWhy(p: Pick<Picked, "kind" | "width" | "height" | "durationSec">) {
+  if (!storyItemProblem(p)) return null;
+  if (p.width && p.height && !isStoryShape(p.width, p.height)) return "Not 9:16";
+  return p.durationSec && p.durationSec < STORY_VIDEO_MIN ? "Under 3 s" : "Over 60 s";
+}
+
+/**
+ * The listing's pictures and the device uploads, drawn like the library's
+ * tiles (library.css): the picture clean, the pick its only mark, what it is
+ * and its size as text under it.
+ */
+function PickGrid({
+  list,
+  label,
+  chosen,
+  inPost,
+  whyNot,
+  fullReason,
+  onToggle,
+}: {
+  list: readonly Picked[];
+  label: string;
+  /** The picked URLs. */
+  chosen: ReadonlySet<string>;
+  inPost: ReadonlySet<string>;
+  whyNot?: (p: Picked) => string | null;
+  fullReason: string | null;
+  onToggle: (p: Picked) => void;
+}) {
+  const uid = useId();
+  const fullId = `${uid}-full`;
+  return (
+    <div className="st-lib">
+      <ul className="st-lib-grid" aria-label={label}>
+        {list.map((p, i) => {
+          const on = chosen.has(p.url);
+          const added = !on && inPost.has(p.url);
+          const why = added ? "Already added" : (whyNot?.(p) ?? null);
+          const blocked = !on && !why && !!fullReason;
+          const off = !!why || blocked;
+          const whyId = `${uid}-why-${i}`;
+          return (
+            <li key={p.url} className="st-lib-cell">
+              <button
+                type="button"
+                className="st-lib-tile"
+                aria-pressed={on}
+                aria-disabled={off || undefined}
+                aria-label={describe(p)}
+                aria-describedby={why ? whyId : blocked ? fullId : undefined}
+                title={why ?? (blocked && fullReason ? fullReason : undefined)}
+                data-added={added || undefined}
+                onClick={() => {
+                  if (!off) onToggle(p);
+                }}
+              >
+                <span className="st-lib-media" data-kind={p.kind}>
+                  {p.kind === "video" ? (
+                    <video src={`${p.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1} />
+                  ) : (
+                    <img src={ikUrl(p.url, 360)} alt="" loading="lazy" decoding="async" draggable={false} />
+                  )}
+                  {on && (
+                    <span className="st-lib-check" aria-hidden="true">
+                      <CheckIcon size={14} />
+                    </span>
+                  )}
+                </span>
+                <span className="st-lib-cap">
+                  <span className="st-lib-kind">{kindText(p)}</span>
+                  {why ? (
+                    <span id={whyId} className="st-lib-why">
+                      {why}
+                    </span>
+                  ) : (
+                    <span className="st-lib-date">{p.width && p.height ? `${p.width} × ${p.height}` : ""}</span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {fullReason && (
+        <p id={fullId} hidden>
+          {fullReason}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function kindWord(p: Picked) {
+  if (p.kind === "video") return p.role === "preview" ? "Preview video" : p.mockup ? "Scene video" : "Video";
+  return p.mockup ? "Scene picture" : p.role === "screenshot" ? "Screenshot" : "Picture";
+}
+
+/** The line under a tile: "Screenshot", "Preview video · 0:24". */
+function kindText(p: Picked) {
+  const word = kindWord(p);
+  return p.kind === "video" && p.durationSec ? `${word} · ${clockDuration(p.durationSec)}` : word;
+}
+
+/** What VoiceOver reads for a tile: "Screenshot, 1440 by 900", "Preview video, 24 seconds". */
 function describe(p: Picked) {
-  if (p.kind === "video") return `${p.role === "preview" ? "Preview video" : "Video"}${p.durationSec ? `, ${Math.round(p.durationSec)} s` : ""}`;
-  if (p.mockup) return "Mockup";
-  if (p.role === "screenshot") return "Screenshot";
-  return p.width && p.height ? `Image ${p.width}x${p.height}` : "Image";
+  const word = kindWord(p);
+  if (p.kind === "video") return p.durationSec ? `${word}, ${Math.round(p.durationSec)} seconds` : word;
+  return p.width && p.height ? `${word}, ${p.width} by ${p.height}` : word;
 }

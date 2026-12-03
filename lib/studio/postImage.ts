@@ -9,6 +9,7 @@
 // uploaded.
 
 import type { MockupBadge, MockupFormat } from "@/convex/lib/mockup";
+import { parseAnyBadge } from "./badges";
 import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, drawMockup, type MockupLayers, type MockupView } from "@/lib/mockup/compose";
 import { STOREFRONT_URL } from "@/lib/storefront";
 
@@ -59,13 +60,20 @@ export const BADGE_SIZE_MIN = 0.1;
 export const BADGE_SIZE_MAX = 0.6;
 
 /** A new badge for an award: the round seal, bottom left. */
-export function defaultBadge(award: string): MockupBadge {
-  return { award, shape: "seal", theme: "light", corner: "bl", size: 0.24 };
+export function defaultBadge(award: string, theme: MockupBadge["theme"] = "light"): MockupBadge {
+  return { award, shape: "seal", theme, corner: "bl", size: 0.24 };
 }
 
-/** The badge art's address on the storefront (a PNG at three times its size, readable from any origin). */
+/**
+ * The badge art's address (a PNG at three times its size). A real award's
+ * badge comes from the storefront (readable from any origin, gone when the
+ * award is revoked); any other badge ("any:<TIER>:<value>", lib/studio/badges.ts)
+ * is drawn by the Studio itself, for admins only.
+ */
 export function badgeUrl(badge: Pick<MockupBadge, "award" | "shape" | "theme">) {
-  return `${STOREFRONT_URL}/badge/${encodeURIComponent(badge.award)}/png?shape=${badge.shape}&theme=${badge.theme}`;
+  const look = `shape=${badge.shape}&theme=${badge.theme}`;
+  if (parseAnyBadge(badge.award)) return `/api/studio/badge?ref=${encodeURIComponent(badge.award)}&${look}`;
+  return `${STOREFRONT_URL}/badge/${encodeURIComponent(badge.award)}/png?${look}`;
 }
 
 /**

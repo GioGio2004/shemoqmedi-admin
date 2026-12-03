@@ -22,12 +22,11 @@
 
 /* ── Pickers ────────────────────────────────────────────────────────────── */
 .st-create-picks { display: grid; gap: 8px; }
-.st .st-create-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 0 12px 0 0; border: 0; border-radius: 20px; overflow: hidden; text-align: left; color: var(--st-ink); background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); }
-@media (hover: hover) { .st .st-create-pick:hover { background: var(--st-glass-strong); } }
+.st .st-create-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 12px 0 0; border: 0; border-radius: 16px; overflow: hidden; text-align: left; color: var(--st-ink); background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); }
 .st .st-create-pick[aria-pressed="true"], .st .st-create-pick[data-chosen="true"] { box-shadow: 0 0 0 2px var(--st-accent); }
 .st-create-pick .st-create-check { position: static; flex: none; }
 /* The cover sits flush on the row's left edge, clipped by its corners. */
-.st-create-thumb { align-self: stretch; flex: none; width: 96px; min-height: 64px; background: var(--st-ph); }
+.st-create-thumb { align-self: stretch; flex: none; width: 80px; min-height: 60px; background: var(--st-ph); }
 .st-create-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .st-create-more { justify-self: start; }
 .st-create-start { justify-self: start; }
@@ -53,7 +52,7 @@
 .st-pe-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .st .st-pe-shot-video { position: relative; overflow: hidden; }
 .st-pe-shot-video video { display: block; width: 100%; height: 100%; object-fit: cover; }
-.st-pe-play { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: none; }
+.st-pe-play { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: grid; place-items: center; color: var(--st-media-ink); background-color: var(--st-glass-media); pointer-events: none; }
 /* The colour picker opens below its swatch and may pass the step's edge: the step it is in goes above the next one. */
 .st .st-create-step:has(.st-mock [role="dialog"]) { z-index: 3; }
 
@@ -63,31 +62,147 @@
 .st-pe-video { display: block; width: 100%; max-height: 62dvh; border-radius: 18px; background: #0a0a0a; }
 .st-pe-badge { position: absolute; display: block; object-fit: contain; pointer-events: none; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .28)); }
 .st-pe-badge-missing { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 8px 12px; border-radius: 12px; background: rgba(10, 10, 10, .78); color: #f4f1ea; font: 500 12px/1.4 var(--st-font); }
-.st-pe-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.st-pe-corners { display: flex; gap: 6px; }
-.st .st-pe-corners .st-chip { min-width: 44px; padding: 0; font-size: 16px; }
-.st-pe-size { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; min-width: 0; }
-.st-pe-size input { flex: 1; min-width: 0; }
 
-/* The Cover tool's controls (components/admin/mockup) in the Studio's colours:
-   they are drawn from these variables, so mapping them is the whole re-skin. */
-.st .st-mock {
-  --background: var(--st-bg);
-  --foreground: var(--st-ink);
-  --line: var(--st-line-strong);
-  --muted-ink: var(--st-ink-2);
-  --surface-raised: var(--st-chip-bg);
-  color: var(--st-ink);
-  font: 400 14px/1.45 var(--st-font);
-}
+/*
+ * The Cover tool's controls (components/admin/mockup: SceneControls,
+ * ColorField) in the Studio. They draw with the variables mapped on .st-mock
+ * and carry mk-* class hooks; these unlayered rules win over the admin's
+ * Tailwind classes on the same elements. The award badge controls
+ * (BadgeControls, .st-pe-*) follow the same rules.
+ *
+ * Type scale: section 16/700 · row 15/500 · small heading 13/600 · value
+ * 13/500 tabular · tile 13/600 over 12/500 · help 13. Radii: rows and tiles
+ * 16, the colour popover 22, pills round. Sections are split by a 0.5px
+ * hairline, 22px either side.
+ */
+.st .st-mock { --background: var(--st-bg); --foreground: var(--st-ink); --line: var(--st-line-strong); --muted-ink: var(--st-ink-2); --surface-raised: var(--st-chip-bg); color: var(--st-ink); font: 400 14px/1.45 var(--st-font); }
 .st .st-mock .admin-eyebrow { font: 600 13px/1.25 var(--st-font); letter-spacing: .005em; text-transform: none; color: var(--st-ink-2); }
 .st .st-mock .admin-button { min-height: 48px; border: 0; border-radius: 999px; background: var(--st-pri-bg); color: var(--st-on-accent); box-shadow: var(--st-pri-shadow); font: 600 15px/1 var(--st-font); cursor: pointer; }
 .st .st-mock .admin-text-link { min-height: 44px; border: 0; background: none; color: var(--st-ink); font: 500 13px/1 var(--st-font); cursor: pointer; }
-.st .st-mock .admin-status { min-height: 36px; border: 0; border-radius: 999px; background: var(--st-chip-bg); color: var(--st-ink); font: 600 12px/1 var(--st-font); letter-spacing: 0; text-transform: none; cursor: pointer; }
+.st .st-mock .admin-status { min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--st-chip-bg); color: var(--st-ink); font: 600 13px/1 var(--st-font); letter-spacing: 0; text-transform: none; cursor: pointer; }
 .st .st-mock .admin-status[data-status="in_voting"] { background: var(--st-pri-bg); color: var(--st-on-accent); box-shadow: var(--st-pri-shadow); }
-.st .st-mock .admin-input { min-height: 44px; border: 0; border-radius: 14px; background: var(--st-inset-bg); color: var(--st-ink); box-shadow: inset 0 0 0 .5px var(--st-hair); }
-.st .st-mock ul button { border-radius: 16px; background: var(--st-inset-bg); color: var(--st-ink); cursor: pointer; }
-.st .st-mock input[type="range"] { accent-color: var(--st-ink); }
+.st .st-mock .admin-input { min-height: 44px; border: 0; border-radius: 16px; background: var(--st-inset-bg); color: var(--st-ink); box-shadow: inset 0 0 0 .5px var(--st-hair); font-size: 16px; }
+
+/* Sections and their headings. */
+.st .st-mock .mk { display: grid; gap: 0; }
+.st .st-mock .mk-sec { display: grid; gap: 14px; padding: 22px 0; box-shadow: inset 0 .5px 0 var(--st-hair); }
+.st .st-mock .mk-sec:first-child { padding-top: 0; box-shadow: none; }
+.st .st-mock .mk-sec:last-child { padding-bottom: 0; }
+.st .st-mock .mk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 28px; }
+.st .st-mock .mk-title { margin: 0; font: 700 16px/1.2 var(--st-font); letter-spacing: -.015em; text-transform: none; color: var(--st-ink); }
+.st .st-mock .mk-count { font: 500 13px/1 var(--st-font); letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--st-ink-3); }
+.st .st-mock .mk-kind, .st .st-mock .mk-crumb-title { margin: 0; font: 600 13px/1.25 var(--st-font); letter-spacing: .005em; text-transform: none; color: var(--st-ink-2); opacity: 1; }
+.st .st-mock .mk-note, .st .st-mock .mk-help { margin: 0; font: 400 13px/1.5 var(--st-font); color: var(--st-ink-2); opacity: 1; }
+.st .st-mock .mk-alert { margin: 0; font: 500 13px/1.45 var(--st-font); color: var(--st-danger); }
+.st .st-mock .mk-connect { justify-self: start; padding: 0 22px; }
+/* The award badge after the controls: the same hairline and spacing as a section. */
+.st .st-mock + .st-stack { gap: 14px; margin-top: 6px; padding-top: 22px; box-shadow: inset 0 .5px 0 var(--st-hair); }
+
+/* Quiet text buttons: Reset framing, Reset, Change mockup folder, back to the folders. */
+.st .st-mock .mk-quiet { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--st-ink-2); font: 500 13px/1 var(--st-font); text-decoration: none; cursor: pointer; transition: color .2s ease; }
+@media (hover: hover) { .st .st-mock .mk-quiet:hover { color: var(--st-ink); } }
+.st .st-mock .mk-back { margin-left: -2px; color: var(--st-ink); font-size: 15px; }
+.st .st-mock .mk-back .mk-chevron { color: inherit; }
+.st .st-mock .mk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-bottom: -12px; }
+.st .st-mock .mk-skipped { flex: 1 1 200px; font-size: 12px; color: var(--st-ink-2); }
+
+/* Scene: Original and the folders as rows, the picture flush on the left. */
+.st .st-mock .mk-rows, .st .st-mock .mk-tiles { margin: 0; padding: 0; list-style: none; }
+.st .st-mock .mk-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.st .st-mock .mk-row { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 0 14px 0 0; border: 0; border-radius: 16px; overflow: hidden; text-align: left; color: var(--st-ink); background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); cursor: pointer; transition: transform .2s var(--st-ease), background-color .2s ease, box-shadow .2s ease; }
+.st .st-mock .mk-row-thumb { position: relative; align-self: stretch; flex: none; display: grid; place-items: center; width: 80px; height: auto; min-height: 60px; border-radius: 0; color: var(--st-ink-3); background: var(--st-ph); }
+.st .st-mock .mk-row-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.st .st-mock .mk-row-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.st .st-mock .mk-row-title { font: 600 15px/1.25 var(--st-font); letter-spacing: -.01em; }
+.st .st-mock .mk-row-meta { font: 500 13px/1.3 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-ink-2); opacity: 1; }
+.st .st-mock .mk-in-use { font-weight: 600; color: var(--st-ink); }
+.st .st-mock .mk-chevron { color: var(--st-ink-3); }
+
+/* An open folder: back to the folders, the folder's name. */
+.st .st-mock .mk-folder { display: grid; gap: 6px; }
+.st .st-mock .mk-crumb { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -6px; }
+
+/* Scene cards: the picture flush on top, the name, the screenshot that fits best. */
+.st .st-mock .mk-groups { display: grid; gap: 22px; }
+.st .st-mock .mk-group { display: grid; gap: 10px; }
+.st .st-mock .mk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 8px; }
+.st .st-mock .mk-tiles > li { display: flex; min-width: 0; }
+.st .st-mock .mk-tile { display: flex; flex-direction: column; gap: 0; width: 100%; height: auto; padding: 0; border: 0; border-radius: 16px; overflow: hidden; text-align: left; color: var(--st-ink); background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); cursor: pointer; transition: transform .2s var(--st-ease), background-color .2s ease, box-shadow .2s ease; }
+.st .st-mock .mk-thumb { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 0; background: var(--st-ph); }
+.st .st-mock .mk-thumb img { display: block; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; object-fit: cover; }
+.st .st-mock .mk-tile-label { display: -webkit-box; padding: 9px 12px 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 600 13px/1.3 var(--st-font); letter-spacing: -.005em; }
+.st .st-mock .mk-tile-meta { margin-top: auto; padding: 3px 12px 11px; font: 500 12px/1.3 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-ink-2); opacity: 1; }
+
+/* Picked: the accent ring and a check, like the post's pictures. */
+.st .st-mock .mk-row[aria-pressed="true"], .st .st-mock .mk-tile[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--st-accent); }
+.st .st-mock .mk-check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: var(--st-on-accent); background: var(--st-accent); box-shadow: var(--st-shadow-sm); }
+.st .st-mock .mk-check-inline { position: static; }
+@media (hover: hover) { .st .st-mock .mk-row:hover, .st .st-mock .mk-tile:hover, .st button.st-create-pick:hover { background-color: var(--st-chip-bg); } }
+.st .st-mock .mk-row:active, .st .st-mock .mk-tile:active { transform: scale(.985); }
+
+/* Colours: one row each, the name left, the hex and a swatch right. */
+.st .st-mock .mk-colors { display: grid; gap: 0; }
+.st .st-mock .mk-color { position: relative; display: grid; gap: 0; }
+.st .st-mock .mk-color-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.st .st-mock .mk-color-btn { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--st-ink); text-align: left; cursor: pointer; }
+.st .st-mock .mk-color-label { flex: 1; min-width: 0; font: 500 15px/1.3 var(--st-font); letter-spacing: -.005em; text-transform: none; color: var(--st-ink); }
+.st .st-mock .mk-color-hex { font: 500 13px/1 var(--st-font); letter-spacing: .03em; font-variant-numeric: tabular-nums; text-transform: uppercase; color: var(--st-ink-2); }
+.st .st-mock .mk-swatch { flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 .5px var(--st-line-strong); transition: box-shadow .2s ease; }
+.st .st-mock .mk-color-btn[aria-expanded="true"] .mk-swatch { box-shadow: inset 0 0 0 .5px var(--st-line-strong), 0 0 0 2px var(--st-bg), 0 0 0 3.5px var(--st-accent); }
+.st .st-mock .mk-reset { flex: none; min-width: 44px; justify-content: center; }
+
+/* The colour picker: thick glass under the row, at most 340px wide. */
+.st .st-mock .mk-pop { position: absolute; top: 100%; right: 0; left: auto; z-index: 20; display: grid; gap: 14px; width: min(100%, 340px); margin-top: 6px; padding: 14px; border: 0; border-radius: 22px; background-color: var(--st-glass-thick); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-lg); }
+.st .st-mock .mk-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -10px -10px -6px 2px; }
+.st .st-mock .mk-pop-title { margin: 0; font: 600 13px/1.25 var(--st-font); color: var(--st-ink-2); }
+.st .st-mock .mk-pop-close { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--st-ink-2); cursor: pointer; }
+@media (hover: hover) { .st .st-mock .mk-pop-close:hover { background: var(--st-chip-bg); color: var(--st-ink); } }
+.st .st-mock .mk-sv { height: 168px; border-radius: 14px; box-shadow: inset 0 0 0 .5px var(--st-hair); }
+.st .st-mock .mk-hue { height: 22px; border-radius: 999px; box-shadow: inset 0 0 0 .5px var(--st-hair); }
+/* A 22px bar, a 44px target: the drag reads only across. */
+.st .st-mock .mk-hue::before { content: ""; position: absolute; inset: -11px 0; }
+/* Both knobs as the sliders' thumbs: 22px, a light rim, the hairline and a soft shadow. */
+.st .st-mock .mk-knob { width: 22px; height: 22px; border-color: var(--st-knob); box-shadow: var(--st-ring), var(--st-shadow-sm); }
+.st .st-mock .mk-hex-row { display: flex; align-items: center; gap: 8px; }
+.st .st-mock .mk-hex { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; font: 500 16px/1 var(--st-font); letter-spacing: .03em; font-variant-numeric: tabular-nums; text-transform: uppercase; }
+.st .st-mock .mk-pick { flex: none; padding: 0 16px; background: var(--st-btn-glass); box-shadow: inset 0 1px 0 var(--st-spec), var(--st-ring), var(--st-shadow-sm); font: 600 14px/1 var(--st-font); }
+.st .st-mock .mk-sws { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px; }
+.st .st-mock .mk-sw { position: relative; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 .5px var(--st-line-strong); cursor: pointer; transition: box-shadow .2s ease; }
+/* A 32px swatch, a 44px target. */
+.st .st-mock .mk-sw::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.st .st-mock .mk-sw[aria-pressed="true"] { box-shadow: inset 0 0 0 .5px var(--st-line-strong), 0 0 0 2px var(--st-bg), 0 0 0 3.5px var(--st-accent); }
+
+/* Framing and the badge size: the name left, the value right, the track under them. */
+.st .st-mock .mk-fit { display: grid; gap: 10px; }
+.st .st-mock .mk-slider, .st .st-pe-slider { display: grid; gap: 2px; }
+.st .st-mock .mk-slider-head, .st .st-pe-slider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.st .st-mock .mk-slider-label { font: 500 15px/1.3 var(--st-font); letter-spacing: -.005em; text-transform: none; color: var(--st-ink); }
+.st .st-mock .mk-slider-value, .st .st-pe-slider-value { min-width: 48px; text-align: right; font: 500 13px/1.3 var(--st-font); font-variant-numeric: tabular-nums; color: var(--st-ink-2); opacity: 1; }
+
+/* Sliders: a 4px track filled with the accent up to the value (--mk-fill, set inline), a light knob, a 44px target. */
+.st .st-mock input[type="range"], .st input.st-pe-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: -8px 0 -10px; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+.st .st-mock input[type="range"]:disabled, .st input.st-pe-range:disabled { opacity: .4; cursor: default; }
+.st .st-mock input[type="range"]:focus-visible, .st input.st-pe-range:focus-visible { outline: none; }
+.st .st-mock input[type="range"]::-webkit-slider-runnable-track, .st input.st-pe-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--st-accent) 0 var(--mk-fill, 50%), var(--st-track-off, var(--st-chip-bg)) var(--mk-fill, 50%) 100%); }
+.st .st-mock input[type="range"]::-webkit-slider-thumb, .st input.st-pe-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; margin-top: -10px; border: 0; border-radius: 50%; background: var(--st-knob); box-shadow: var(--st-ring), var(--st-shadow-sm); transition: transform .2s var(--st-ease), box-shadow .2s ease; }
+.st .st-mock input[type="range"]:active::-webkit-slider-thumb, .st input.st-pe-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.st .st-mock input[type="range"]:focus-visible::-webkit-slider-thumb, .st input.st-pe-range:focus-visible::-webkit-slider-thumb { box-shadow: var(--st-ring), var(--st-shadow-sm), 0 0 0 2px var(--st-bg), 0 0 0 4px var(--st-ink); }
+.st .st-mock input[type="range"]::-moz-range-track, .st input.st-pe-range::-moz-range-track { height: 4px; border: 0; border-radius: 999px; background: var(--st-track-off, var(--st-chip-bg)); }
+.st .st-mock input[type="range"]::-moz-range-progress, .st input.st-pe-range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--st-accent); }
+.st .st-mock input[type="range"]::-moz-range-thumb, .st input.st-pe-range::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--st-knob); box-shadow: var(--st-ring), var(--st-shadow-sm); }
+.st .st-mock input[type="range"]:focus-visible::-moz-range-thumb, .st input.st-pe-range:focus-visible::-moz-range-thumb { box-shadow: var(--st-ring), var(--st-shadow-sm), 0 0 0 2px var(--st-bg), 0 0 0 4px var(--st-ink); }
+
+/* The award badge: the award chips, then art, colour and corner as rows, then the size. */
+.st-pe-bctl { display: grid; gap: 14px; }
+.st-pe-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Every badge: the six tiers under the site's own awards, and the date on the one picked. */
+.st-pe-every { display: grid; gap: 10px; }
+.st-pe-every > .st-note { margin: 0; }
+.st .st-input.st-pe-bvalue { flex: none; width: auto; min-width: 150px; max-width: 60%; min-height: 44px; padding: 8px 12px; border-radius: 14px; font-variant-numeric: tabular-nums; }
+.st-pe-opts { display: grid; gap: 6px; }
+.st-pe-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; }
+.st-pe-opt-label { font: 500 15px/1.3 var(--st-font); letter-spacing: -.005em; color: var(--st-ink); }
+.st .st-pe-slider { margin-top: 8px; }
 
 /* ── Publish ────────────────────────────────────────────────────────────── */
 .st-create-summary { margin: 0; padding: 14px 16px; border-radius: 18px; background: var(--st-inset-bg); box-shadow: inset 0 0 0 .5px var(--st-hair); font: 500 15px/1.4 var(--st-font); color: var(--st-ink-2); }
@@ -99,4 +214,8 @@
 @media (prefers-reduced-motion: reduce) {
   .st-create-check, .st-create-n-done { animation: none; }
   .st-create-n { transition-duration: .01ms; }
+  .st .st-mock .mk-row, .st .st-mock .mk-tile, .st .st-mock .mk-quiet, .st .st-mock .mk-swatch, .st .st-mock .mk-sw { transition-duration: .01ms; }
+  .st .st-mock .mk-row:active, .st .st-mock .mk-tile:active { transform: none; }
+  .st .st-mock input[type="range"]::-webkit-slider-thumb, .st input.st-pe-range::-webkit-slider-thumb { transition: none; }
+  .st .st-mock input[type="range"]:active::-webkit-slider-thumb, .st input.st-pe-range:active::-webkit-slider-thumb { transform: none; }
 }

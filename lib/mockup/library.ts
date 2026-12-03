@@ -217,6 +217,61 @@ function ratioName(r: number) {
   return hit ? hit[1] : r >= 1 ? `${r.toFixed(2)}:1` : `1:${(1 / r).toFixed(2)}`;
 }
 
+export type SceneKindId = "laptop" | "desktop" | "monitor" | "tablet" | "phone" | "stage" | "poster" | "card" | "other";
+
+export type SceneKind = {
+  id: SceneKindId;
+  /** The folder's name in the scene picker. */
+  label: string;
+  /** What this kind's scene labels start with ("Laptop · front, on stone"); dropped inside its folder. */
+  nouns: readonly string[];
+};
+
+/**
+ * The scene picker's folders, in the order it shows them. A scene's kind is
+ * its recipe id's prefix ("laptop-front" is a laptop); anything else is Other.
+ */
+export const SCENE_KINDS: readonly SceneKind[] = [
+  { id: "laptop", label: "Laptops", nouns: ["Laptop"] },
+  { id: "desktop", label: "Desktops", nouns: ["Desktop"] },
+  { id: "monitor", label: "Monitors", nouns: ["Desktop monitor", "Monitor"] },
+  { id: "tablet", label: "Tablets", nouns: ["Tablet"] },
+  { id: "phone", label: "Phones", nouns: ["Phone"] },
+  { id: "stage", label: "Stage screens", nouns: ["Stage screen"] },
+  { id: "poster", label: "Posters", nouns: ["Poster"] },
+  { id: "card", label: "Business cards", nouns: ["Business card"] },
+  { id: "other", label: "Other", nouns: [] },
+];
+
+/** A scene's kind, from its recipe id's prefix ("phone-front" is a phone); "other" when none fits. */
+export function sceneKind(id: string): SceneKindId {
+  const low = id.toLowerCase();
+  return SCENE_KINDS.find((k) => k.id !== "other" && low.startsWith(`${k.id}-`))?.id ?? "other";
+}
+
+/**
+ * The scenes by kind, in SCENE_KINDS order. Each kind keeps the folder's own
+ * order; kinds without a scene are left out.
+ */
+export function groupScenes<T extends { recipe: { id: string } }>(mockups: readonly T[]): { kind: SceneKind; items: T[] }[] {
+  return SCENE_KINDS.map((kind) => ({ kind, items: mockups.filter((m) => sceneKind(m.recipe.id) === kind.id) })).filter((g) => g.items.length > 0);
+}
+
+/**
+ * A scene's name inside its kind's folder: "Laptop · front, on stone" is
+ * "Front, on stone" under Laptops. A label that names something else
+ * ("Poster stand · angled" under Posters) stays whole.
+ */
+export function sceneShortLabel(label: string, kind: SceneKindId): string {
+  const cut = label.indexOf(" · ");
+  if (cut < 0) return label;
+  const head = label.slice(0, cut).trim().toLowerCase();
+  const nouns = SCENE_KINDS.find((k) => k.id === kind)?.nouns ?? [];
+  if (!nouns.some((n) => n.toLowerCase() === head)) return label;
+  const rest = label.slice(cut + 3).trim();
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : label;
+}
+
 /** Business card scenes take a card design (a logo, a studio's card), not a screenshot. */
 export function isCardScene(recipe: MockupRecipe) {
   return recipe.id.startsWith("card-");

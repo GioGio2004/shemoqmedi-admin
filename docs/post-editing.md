@@ -49,9 +49,20 @@ past the photo; the background colour continues around it. Other scenes cover
 the shape and are framed by pan and zoom. `frameScene` gives the starting
 framing around the scene's screen.
 
-The badge is the storefront's own art for that award
-(`/badge/<award slug>/png?shape=seal|tag&theme=light|dark`), so a post can
-only show an award the site holds. `badgeBox` places it: a corner, a width as
+Every badge is always on offer (`BadgeControls`, since 2026-12-03, Giorgi: "we
+need it 100% all of them"). A badge's `award` is one of two things
+(`lib/studio/badges.ts`):
+
+- a real award's slug: the site's own award, the storefront's art for it
+  (`/badge/<award slug>/png?shape=seal|tag&theme=light|dark`), gone if the
+  award is revoked;
+- `any:<TIER>:<value>`: any of the six badges (SOTD, SOTM, SOTY, HM, BSC,
+  F100) with the date, month, year or First 100 number set by hand, drawn by
+  the Studio itself at `/api/studio/badge` (admins only; the artwork is a copy
+  of the storefront's in `lib/badge/art.ts`, server only). Nothing checks
+  that the site holds it: that is the editor's call, and the storefront still
+  never serves a badge for an award that does not exist.
+`badgeBox` places it: a corner, a width as
 a share of the picture's width, a margin of 4.5% of the shorter side.
 
 ### Storing
@@ -66,9 +77,9 @@ a share of the picture's width, a margin of 4.5% of the shorter side.
    upload) the row gets `mockupOf` + `mockup`, and the picture can be opened
    and changed again.
 
-`media.recentSocial({ limit? })` lists the Studio's pictures newest first,
-each with `mockup` (null or `{ sourceUrl, settings }`), never a mockup's
-source.
+The Studio offers these pictures again through the library (section 4).
+`media.recentSocial({ limit? })` (pictures only, newest first, each with
+`mockup`, never a mockup's source) is kept, but no Studio screen uses it.
 
 Device scenes have a **screen edge colour** besides the device colour: the
 band of glass or frame around the screen (`recipe.bezel`, measured by
@@ -111,7 +122,54 @@ drawn and uploaded when the post is saved. The post is created with
 (cover first; `sourceUrl` names the original screenshot of a mockup cover),
 its preview video and its active awards, highest first.
 
-## 4. Reading and changing a post
+## 4. The library (`/library`)
+
+Every picture and video uploaded or made in the Studio, to use again instead
+of uploading it again (`components/studio/library/*`; the Library tab sits
+between Create and Reminders).
+
+`media.library({ kind?: "image" | "video", limit? })` → `{ items, more }`,
+newest first (`isLibraryRow` in `convex/lib/mediaEntry.ts`): pictures in
+`/social/graphics` and `/social/carousels` (device uploads, scene pictures,
+older renders and slides) and videos under `/social/` on R2 that a post can
+carry: MP4s of 100 MB or less (device uploads, scene videos, reels; not the
+removed reel editor's MOV / WebM clips). A scene's source is listed too (it
+is the original upload); invalid files, listing screenshots and preview
+videos never are. Each item is a `mediaEntry` plus `durationSec` (null for
+pictures) and `mockup` (`{ sourceUrl, settings }` or null; its `sourceUrl`
+is null when the source is gone, and the Studio then uses the file as a
+plain one). `limit` is 60 by default and 200 at most; `more` says more match
+past it, and past 200 the grid says "Showing the newest 200." instead of
+"Show more".
+
+**Known limit (TODO):** only the newest 2000 media rows are looked through
+(`RECENT_SCAN`, as for `recentSocial`). As listing screenshots and preview
+videos pile up, older Studio files drop out of the library with nothing to
+say so. The fix: an index that reads only Studio files (a `studio` flag, or
+a stored folder with `by_folder`), set in `registerSocial` and
+`registerSocialVideo` with a backfill, and `media.library` paged with
+Convex `paginate` (`usePaginatedQuery`) so "Show more" goes past 200.
+
+`media.libraryByIds({ ids })` → those items in the order asked. Ids are plain
+strings: one that isn't a media id, a missing or invalid row and a row
+outside the library are skipped, a repeated id counts once, and only the
+first 10 are read.
+
+The page: All / Pictures / Videos, then the grid (`LibraryGrid`): clean
+square tiles with what each is and when underneath ("Video · 0:24", "Scene
+picture", "3 h ago"), nothing over the picture, 60 more at a time with "Show
+more". A tap opens the picture view (with its download button). **Select**
+picks several; a glass bar then offers **New post**, which opens
+`/create?add=<id>,<id>…` with the first 10 picked (Create reads them with
+`libraryByIds`), **Download** of the first 10 (as in section 6) and
+**Cancel**. Create adds a link's items to the post kept from the last visit,
+if any; its banner then says "Added to your last post." (or "Your last post
+is full.") and **Use only these** starts a new post with just them (Start
+over also keeps them).
+`LibrarySheet` puts the same grid in a sheet, to pick from the library while
+making or editing a post.
+
+## 5. Reading and changing a post
 
 `social.get({ id })` → the queue's `postView` plus:
 
@@ -140,11 +198,12 @@ back to `waiting` (a scheduled publish is cancelled). The Studio asks first.
 
 In the post sheet (`MediaEditor.tsx`): Open, **Put in a scene / Edit mockup**
 (`MockupSheet.tsx`: the Cover tool on that picture; "Original" on a mockup
-puts its screenshot back), Replace, Move, Remove, **Add pictures**
-(`PickSheet.tsx`: the listing's, recent Studio pictures, an upload) and
-**Upload video**.
+puts its screenshot back), Replace, Move, Remove, **Add pictures or videos**
+(`PickSheet.tsx`: the listing's, the library, an upload) and
+**Upload video**. Remove says a Studio picture or video "stays in the
+Library".
 
-## 5. Downloading
+## 6. Downloading
 
 The post sheet has **Download** under the pictures (every picture and video
 of the post), and the picture view has a download button for the one on
@@ -154,7 +213,7 @@ sheet (Save to Photos), on a computer as downloads named after the post. A
 file that can't be fetched opens in a new tab. This is how posts reach
 networks the Studio does not publish to (LinkedIn, TikTok).
 
-## 6. Deleting a post
+## 7. Deleting a post
 
 `social.remove({ id })` (the post sheet's "Delete post") deletes a post of any
 status for good, except while it is being published. A scheduled publish is
@@ -162,7 +221,7 @@ cancelled. What already went out stays on the networks; its files stay
 stored. A deleted new-listing or award post is remembered in `socialDeleted`,
 so the queueing jobs do not make it again. The connector cannot delete.
 
-## 7. The Claude connector
+## 8. The Claude connector
 
 `get_post` returns the post with `mediaDetails`; `update_post` follows the
 same media rules as `social.update` (no `baseMedia`). `list_media` and

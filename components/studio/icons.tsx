@@ -127,3 +127,12 @@ export const AlertIcon = (p: IconProps) => (
     <path d="M12 7.5v5.5M12 16.5v.01" />
   </Svg>
 );
+export const LibraryIcon = (p: IconProps) => (
+  <Svg {...p}>
+    {/* The library: a picture with a second one behind it (a stack of uploads). */}
+    <rect x="7" y="3.5" width="13.5" height="13.5" rx="2.5" />
+    <circle cx="15.5" cy="8" r="1.5" />
+    <path d="m7 14.5 3.5-3.5 6 6" />
+    <path d="M3.5 7.5v10.5A2.5 2.5 0 0 0 6 20.5h10.5" />
+  </Svg>
+);

@@ -12,7 +12,7 @@ import { Skel } from "../ui";
 function Thumb({ url }: { url: string | null }) {
   return (
     <span className="st-create-thumb" aria-hidden="true">
-      {url && <img src={ikUrl(url, 240)} alt="" width={96} height={64} decoding="async" />}
+      {url && <img src={ikUrl(url, 240)} alt="" width={80} height={60} decoding="async" />}
     </span>
   );
 }
@@ -33,7 +33,7 @@ export function SitePicker({ value, onPick }: { value: Id<"listings"> | null; on
     return (
       <div className="st-create-picks" aria-busy="true">
         {[0, 1, 2].map((i) => (
-          <Skel key={i} style={{ height: 64, borderRadius: 20 }} />
+          <Skel key={i} style={{ height: 60, borderRadius: 16 }} />
         ))}
       </div>
     );

@@ -394,7 +394,7 @@ export function useMediaEditor({ detail, actions, title, locked }: { detail: Pos
           ) : (
             <>
               <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setPick({ type: "add" })} disabled={off}>
-                <PlusIcon size={17} /> Add pictures
+                <PlusIcon size={17} /> Add pictures or videos
               </button>
               <input
                 ref={videoInput}

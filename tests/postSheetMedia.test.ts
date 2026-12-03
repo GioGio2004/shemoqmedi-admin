@@ -291,17 +291,22 @@ describe("the list's keys, Remove's wording and the pick sheet's yes", () => {
     expect(editor).toMatch(/aria-label=\{`Open item \$\{i \+ 1\}: \$\{name\}`\}/);
   });
 
-  it("says Recent only for Studio pictures, Listing for the listing's own files", () => {
-    const recent = "It leaves this post. It stays in Recent.";
-    expect(removeNote(img("g"), undefined, false)).toBe(recent);
-    expect(removeNote(img("u", { role: "upload" }), undefined, false)).toBe(recent);
-    expect(removeNote(img("m", { role: "mockup" }), undefined, true)).toBe(recent);
+  it("says Library for Studio pictures and videos, Listing for the listing's own files", () => {
+    const library = "It leaves this post. It stays in the Library.";
+    expect(removeNote(img("g"), undefined, false)).toBe(library);
+    expect(removeNote(img("u", { role: "upload" }), undefined, false)).toBe(library);
+    expect(removeNote(img("m", { role: "mockup" }), undefined, true)).toBe(library);
     // A mockup is known by its recipe, whatever its role says.
     const shot: MediaItem = { kind: "image", url: "https://ik.imagekit.io/x/listings/a/1.jpg", role: "screenshot" };
-    expect(removeNote(shot, detail(shot, { mockup }), true)).toBe(recent);
+    expect(removeNote(shot, detail(shot, { mockup }), true)).toBe(library);
     expect(removeNote(shot, undefined, true)).toMatch(/from Listing while the listing still has this image/);
     expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "preview" }, undefined, true)).toMatch(/from Listing while the listing still has this video/);
-    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "video" }, undefined, true)).toBe("It leaves this post. You can't add this video back here.");
+    // Studio videos: uploads, scene videos and reels, or any file under /social/ on R2.
+    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "video" }, undefined, true)).toBe(library);
+    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "mockup" }, undefined, false)).toBe(library);
+    expect(removeNote({ kind: "video", url: "https://r2/v.mp4", role: "reel" }, undefined, false)).toBe(library);
+    expect(removeNote({ kind: "video", url: "https://pub.r2.dev/social/uploads/a-video-0123456789.mp4" }, undefined, false)).toBe(library);
+    expect(removeNote({ kind: "video", url: "https://cdn.example/v.mp4" }, undefined, false)).toBe("It leaves this post. You can't add this video back here.");
     expect(removeNote({ kind: "image", url: "https://cdn.example/a.jpg" }, undefined, false)).toBe("It leaves this post. You can't add this image back here.");
     // Without a listing there is no Listing tab to add a screenshot back from.
     expect(removeNote(shot, undefined, false)).toBe("It leaves this post. You can't add this image back here.");
@@ -313,7 +318,7 @@ describe("the list's keys, Remove's wording and the pick sheet's yes", () => {
     expect(upload).not.toMatch(/save\(/);
     expect(upload).toMatch(/setChosen/);
     expect(sheet).not.toMatch(/source === "device" \? null/);
-    // A video tile is named.
-    expect(sheet).toMatch(/aria-label=\{p\.kind === "video" \? describe\(p\) : undefined\}/);
+    // Every tile is named (videos and pictures alike).
+    expect(sheet).toMatch(/aria-label=\{describe\(p\)\}/);
   });
 });

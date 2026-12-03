@@ -14,16 +14,18 @@ import { captionedNetworks, captionsFit, captionsForSave, NETWORK_LABEL, type Ca
 import { draftCaptions, storyCaption, type DraftFacts } from "@/lib/studio/drafts";
 import { createDraftStore } from "@/lib/studio/persist";
 import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
+import { badgeDay, badgeTier, parseAnyBadge } from "@/lib/studio/badges";
 import { SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
 import { POST_VIDEO_MAX_BYTES, uploadPostVideo } from "@/lib/studio/postVideo";
 import { formatTbilisi } from "@/lib/studio/time";
-import { useAmbient } from "../Ambient";
 import { CaptionEditor, StoryNetworks } from "../CaptionEditor";
 import { useMedia } from "../hooks";
-import { CheckIcon, PlusIcon, ReelIcon, TrashIcon } from "../icons";
+import { CheckIcon, LibraryIcon, PlusIcon, ReelIcon, TrashIcon } from "../icons";
+import { LibrarySheet } from "../library/LibrarySheet";
+import type { LibraryItem } from "../library/LibraryGrid";
 import { ikUrl } from "../media";
 import { EarlierGlyph, LaterGlyph, PlayGlyph } from "../queue/glyphs";
-import { MEDIA_MAX, isStoryShape } from "../queue/mediaEdit";
+import { MEDIA_MAX, STORY_VIDEO_MAX, STORY_VIDEO_MIN, isStoryShape } from "../queue/mediaEdit";
 import { uploadDeviceImage, uploadMadePicture, uploadMadeVideo } from "../queue/upload";
 import { TimeSheet } from "../TimeSheet";
 import { ConfirmSheet, PageHead, Segmented } from "../ui";
@@ -41,6 +43,10 @@ import { SitePicker } from "./SitePicker";
 // the work so far is kept on this device (lib/studio/persist.ts) until it
 // becomes a post. The scene pictures are drawn and uploaded when the post is
 // saved: the scenes themselves never leave this computer.
+//
+// Anything uploaded or made before is in the library (media.library): "From
+// library" picks from it instead of uploading again, and /create?add=<id>,<id>
+// (the Library page) adds those items once, then drops the parameter.
 
 type ImageItem = {
   key: string;
@@ -101,6 +107,36 @@ const newKey = () => `${Date.now().toString(36)}-${(seq += 1)}`;
 const needsRender = (item: Item) => !!item.look.scene || !!item.look.badge;
 const sigOf = (item: Item, shape: MockupFormat) => JSON.stringify([item.kind, item.look.scene ? item.sourceUrl : item.url, item.look, item.look.scene ? shape : null]);
 
+/**
+ * A library item (media.library) as a post item, used as it is like an
+ * upload. One made in a scene keeps the screenshot or video it came from as
+ * its source, so a new scene starts from the original. One whose source is
+ * gone (deleted, or it failed its check) is a plain file: a new scene would
+ * otherwise be drawn around the old scene picture.
+ */
+function itemFromLibrary(x: LibraryItem): Item {
+  const source = x.mockup?.sourceUrl ?? null;
+  const base = { key: newKey(), url: x.url, sourceUrl: source ?? x.url, width: x.width, height: x.height, look: PLAIN_LOOK };
+  if (x.kind === "video") return { ...base, kind: "video", durationSec: x.durationSec, role: source ? "mockup" : x.role === "reel" ? "reel" : "video" };
+  return { ...base, kind: "image", role: source ? "mockup" : "upload" };
+}
+
+/**
+ * `next` added after `have`, as many as fit in `max` (`cut`: how many didn't).
+ * In a post with nothing yet, the look previewed beforehand goes to the first.
+ */
+function withAdded(have: Item[], next: Item[], max: number, template: Look) {
+  const added = next.slice(0, Math.max(0, max - have.length));
+  if (have.length === 0 && added.length > 0 && (template.scene || template.badge)) added[0] = { ...added[0], look: template };
+  return { all: [...have, ...added], cut: next.length - added.length };
+}
+
+/** Why a story can't take a library video, or null. Only its length counts: any picture or video can go in a scene, which is drawn 9:16. */
+function storyLengthWhy(x: LibraryItem) {
+  if (x.kind !== "video" || !x.durationSec) return null;
+  return x.durationSec < STORY_VIDEO_MIN ? "Under 3 s" : x.durationSec > STORY_VIDEO_MAX ? "Over 60 s" : null;
+}
+
 /** One step: a glass section with its large number; `done` turns the number into a check. */
 function Step({ n, title, aside, done, children }: { n: string; title: string; aside?: React.ReactNode; done?: boolean; children: React.ReactNode }) {
   return (
@@ -125,7 +161,11 @@ function Step({ n, title, aside, done, children }: { n: string; title: string; a
   );
 }
 
-export function Create({ startAsStory }: { startAsStory: boolean }) {
+/**
+ * `addIds`: media ids to add from the library once (/create?add=<id>,<id>,
+ * from the Library page); ids that aren't in the library are skipped.
+ */
+export function Create({ startAsStory, addIds = [] }: { startAsStory: boolean; addIds?: string[] }) {
   const router = useRouter();
   const wide = useMedia("(min-width: 1000px)");
   const lib = useMockupLibrary();
@@ -146,8 +186,14 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   // The look picked while there is no picture yet: previewed with a placeholder, given to the first picture added.
   const [template, setTemplate] = useState<Look>(PLAIN_LOOK);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"publish" | "schedule" | null>(null);
+  const [sheet, setSheet] = useState<"publish" | "schedule" | "library" | null>(null);
   const [saving, setSaving] = useState<"now" | "schedule" | "draft" | null>(null);
+  // The ?add= ids once added (with what to tell about them), so they are added only once.
+  const [link, setLink] = useState<{ key: string; note: string | null } | null>(null);
+  // What the link brought: Start over begins again with these (never loses them).
+  const [linkedItems, setLinkedItems] = useState<Item[]>([]);
+  // The link landed on a post kept from the last visit: "added" to it, or that post was "full".
+  const [onDraft, setOnDraft] = useState<"added" | "full" | null>(null);
 
   const finished = useRef(false);
   const snapshot = JSON.stringify({ listingId, items, shape, story, captions, storyCaps, made } satisfies CreateDraft);
@@ -165,6 +211,11 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   const photoInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
 
+  // The library items a link asks for, read until they are added.
+  const linkKey = addIds.join(",");
+  const linkPending = linkKey !== "" && link?.key !== linkKey;
+  const linked = useQuery(api.media.libraryByIds, linkPending ? { ids: addIds } : "skip");
+
   // The list as it is now, for uploads that finish later (the list may have changed meanwhile).
   const latest = useRef(items);
   useEffect(() => {
@@ -179,34 +230,33 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   const awards = site?.awards ?? [];
   const siteName = site?.slug ?? "post";
 
-  // The background is the work itself.
-  useAmbient(items.filter((i) => i.kind === "image").map((i) => i.url));
 
+  /** A new post: empty, or with just what a library link brought. */
   function startOver() {
     const d = freshDraft(startAsStory);
+    const keep = linkedItems.slice(0, MEDIA_MAX).map((it) => ({ ...it, key: newKey() }));
     setListingId(d.listingId);
-    setItems(d.items);
+    setItems(keep);
     setShape("portrait");
-    setStory(d.story);
+    setStory(keep.length > 1 ? false : d.story);
     setCaptions(null);
     setStoryCaps(null);
     setMade({});
     setTemplate(PLAIN_LOOK);
     setSel(0);
     setRestored(false);
+    setOnDraft(null);
   }
 
   // ── Pictures and videos ───────────────────────────────────────────────
+  const tooMany = story ? "A story is one picture or video." : `A post holds ${MEDIA_MAX} pictures and videos at most.`;
+
   function addItems(next: Item[]) {
     if (!next.length) return;
     const have = latest.current;
-    const room = Math.max(0, max - have.length);
-    const added = next.slice(0, room);
-    if (added.length < next.length) showAlert(story ? "A story is one picture or video." : `A post holds ${MEDIA_MAX} pictures and videos at most.`);
-    if (!added.length) return;
-    // The look previewed beforehand goes to the first picture or video.
-    if (have.length === 0 && (template.scene || template.badge)) added[0] = { ...added[0], look: template };
-    const all = [...have, ...added];
+    const { all, cut } = withAdded(have, next, max, template);
+    if (cut > 0) showAlert(tooMany);
+    if (all.length === have.length) return;
     latest.current = all;
     setSel(have.length);
     setItems(all);
@@ -295,17 +345,62 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
     setListingId(id);
     setCaptions(null);
     setStoryCaps(null);
-    // Another site's badge does not carry over.
-    setItems(items.map((it) => (it.look.badge ? { ...it, look: { ...it.look, badge: null } } : it)));
-    setTemplate({ ...template, badge: null });
+    // Another site's own award does not carry over; a badge picked from "Every badge" stays.
+    const tied = (badge: Look["badge"]) => !!badge && !parseAnyBadge(badge.award);
+    setItems(items.map((it) => (tied(it.look.badge) ? { ...it, look: { ...it.look, badge: null } } : it)));
+    if (tied(template.badge)) setTemplate({ ...template, badge: null });
   }
 
   // What is in the post already: every item's URL, and the screenshot or video behind it.
   const inPost = new Set(items.flatMap((i) => [i.url, i.sourceUrl]));
 
+  // ── From a link: /create?add=<id>,<id> ────────────────────────────────
+  // Added once, as soon as the items are read (to the work kept from the last
+  // visit, if any), skipping what is in the post already and keeping to `max`.
+  // On a kept post with items, the banner says so and offers a post with only these.
+  if (linkPending && linked !== undefined) {
+    const brought = linked.map(itemFromLibrary);
+    const { all, cut } = withAdded(items, brought.filter((x) => !inPost.has(x.url)), max, template);
+    const missing = addIds.length - linked.length;
+    setLinkedItems(brought);
+    setOnDraft(items.length === 0 ? null : all.length > items.length ? "added" : cut > 0 ? "full" : null);
+    setLink({
+      key: linkKey,
+      note:
+        cut > 0
+          ? tooMany
+          : linked.length === 0
+            ? addIds.length === 1
+              ? "That upload is no longer in the library."
+              : "Those uploads are no longer in the library."
+            : missing > 0
+              ? "Some of those uploads are no longer in the library."
+              : null,
+    });
+    if (all.length > items.length) {
+      setItems(all);
+      setSel(items.length);
+    }
+  }
+  // Then the link leaves the address (so a reload doesn't add them again), the draft and the page stay as they are.
+  useEffect(() => {
+    if (!link) return;
+    if (link.note) showAlert(link.note);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("add")) return;
+    url.searchParams.delete("add");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [link]);
+
   // ── Captions ──────────────────────────────────────────────────────────
   const badged = items.find((i) => !!i.look.badge);
-  const award = badged ? awards.find((a) => a.slug === badged.look.badge?.award) : undefined;
+  // The award the captions name: the site's own, or the one picked from "Every badge".
+  const anyBadge = badged?.look.badge ? parseAnyBadge(badged.look.badge.award) : null;
+  const award = anyBadge
+    ? { name: badgeTier(anyBadge.tier)?.name ?? anyBadge.tier, date: badgeDay(anyBadge) ?? "" }
+    : badged
+      ? awards.find((a) => a.slug === badged.look.badge?.award)
+      : undefined;
   const facts: DraftFacts = {
     title: site?.title,
     studio: site?.studio,
@@ -553,6 +648,9 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
           <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => videoInput.current?.click()} disabled={busy !== null || items.length >= max}>
             <ReelIcon size={17} /> Upload video
           </button>
+          <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setSheet("library")} disabled={busy !== null || items.length >= max} aria-haspopup="dialog">
+            <LibraryIcon size={17} /> From library
+          </button>
           {busy && !saving && (
             <span className="st-note" role="status">
               {busy}
@@ -678,11 +776,11 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
   return (
     <>
       <PageHead section="Create" title="Create." />
-      {restored && (
+      {(restored || onDraft) && (
         <div className="st-create-restored st-glass" role="status">
-          <span>Picked up where you left off.</span>
+          <span>{onDraft === "added" ? "Added to your last post." : onDraft === "full" ? "Your last post is full." : "Picked up where you left off."}</span>
           <button type="button" className="st-btn st-btn-quiet st-btn-sm" onClick={startOver} disabled={saving !== null || busy !== null}>
-            Start over
+            {onDraft ? (linkedItems.length === 1 ? "Use only this" : "Use only these") : "Start over"}
           </button>
         </div>
       )}
@@ -710,6 +808,16 @@ export function Create({ startAsStory }: { startAsStory: boolean }) {
         onConfirm={() => finish("now")}
       />
       <TimeSheet open={sheet === "schedule"} onClose={() => setSheet(null)} title="Schedule" confirmLabel="Schedule" onPick={(at) => finish("schedule", at)} />
+      <LibrarySheet
+        open={sheet === "library"}
+        onClose={() => setSheet(null)}
+        title="Add from library"
+        subtitle={story ? "A story takes one picture or video." : undefined}
+        max={Math.max(0, max - items.length)}
+        alreadyIn={inPost}
+        disabledReason={story ? storyLengthWhy : undefined}
+        onAdd={(picked) => addItems(picked.map(itemFromLibrary))}
+      />
     </>
   );
 }

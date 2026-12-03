@@ -1,11 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { MockupPreview, SceneControls, defaultsFor, useLayers, useShot, useVideoShot, type MockupLibrary, type MockupSettings } from "@/components/admin/mockup/parts";
+import { useId, useMemo, useState, type CSSProperties } from "react";
+import {
+  MockupPreview,
+  SceneControls,
+  defaultsFor,
+  useLayers,
+  useShot,
+  useVideoShot,
+  type MockupLibrary,
+  type MockupSettings,
+  type MockupUi,
+} from "@/components/admin/mockup/parts";
 import type { MockupView } from "@/lib/mockup/compose";
 import { placeholderShot, type LoadedMockup } from "@/lib/mockup/library";
+import { BADGE_TIERS, anyBadgeRef, badgeDay, badgeTier, badgeValueFor, parseAnyBadge, validBadgeValue, type AnyBadge, type BadgeTier, type BadgeValueKind } from "@/lib/studio/badges";
 import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, SHAPES, badgeBox, badgeUrl, defaultBadge, frameScene, type MockupBadge, type MockupFormat } from "@/lib/studio/postImage";
-import { Segmented } from "../ui";
+import { Segmented, Switch } from "../ui";
 
 // One post picture or video in the making: a screenshot (or a video, playing
 // on the screen) in a licensed photo-mockup scene (the same Cover tool as the
@@ -50,7 +61,7 @@ function BadgeOverlay({ badge, width, height }: { badge: MockupBadge; width: num
   if (known && known.aspect === null) {
     return (
       <p className="st-pe-badge-missing" role="alert">
-        This award&apos;s badge could not be loaded.
+        This badge could not be loaded.
       </p>
     );
   }
@@ -138,40 +149,122 @@ export function PicturePreview({
   );
 }
 
-const CORNERS: { value: MockupBadge["corner"]; label: string; glyph: string }[] = [
-  { value: "tl", label: "Top left", glyph: "↖" },
-  { value: "tr", label: "Top right", glyph: "↗" },
-  { value: "bl", label: "Bottom left", glyph: "↙" },
-  { value: "br", label: "Bottom right", glyph: "↘" },
+const CORNERS: { value: MockupBadge["corner"]; label: string }[] = [
+  { value: "tl", label: "Top left" },
+  { value: "tr", label: "Top right" },
+  { value: "bl", label: "Bottom left" },
+  { value: "br", label: "Bottom right" },
 ];
 
-/** The award badge on the picture: which award (the site's own, highest first), its art, corner and size. */
-export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: SiteAward[]; badge: MockupBadge | null; onBadge: (next: MockupBadge | null) => void; disabled?: boolean }) {
-  if (awards.length === 0) {
-    return <p className="st-note">A site&apos;s award badge goes on the picture. Pick a site that holds an award (step 01) to add one.</p>;
-  }
+/** A frame with its corner filled: where the badge goes. */
+function CornerGlyph({ corner }: { corner: MockupBadge["corner"] }) {
+  const x = corner === "tl" || corner === "bl" ? 3.5 : 8.5;
+  const y = corner === "tl" || corner === "tr" ? 3.5 : 8.5;
   return (
-    <div className="st-stack">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="1" y="1" width="14" height="14" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" opacity=".5" />
+      <rect x={x} y={y} width="4" height="4" rx="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Today in Tbilisi, "2026-12-03": where a badge's date starts. */
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tbilisi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+const VALUE_LABEL: Record<BadgeValueKind, string> = { day: "Date on the badge", month: "Month on the badge", year: "Year on the badge", number: "Member number" };
+
+/**
+ * The date (or First 100 number) on a badge picked from "Every badge". Typed
+ * freely; the badge follows once it reads as a real value.
+ */
+function BadgeValue({ id, any, onValue, disabled }: { id: string; any: AnyBadge; onValue: (value: string) => void; disabled?: boolean }) {
+  const kind = badgeTier(any.tier)?.value ?? "day";
+  const shown = kind === "number" ? String(Number(any.value)) : any.value;
+  const [draft, setDraft] = useState<{ of: string; text: string } | null>(null);
+  const text = draft && draft.of === any.value ? draft.text : shown;
+  const type = kind === "day" ? "date" : kind === "month" ? "month" : "number";
+  return (
+    <div className="st-pe-opt">
+      <label htmlFor={id} className="st-pe-opt-label">
+        {VALUE_LABEL[kind]}
+      </label>
+      <input
+        id={id}
+        type={type}
+        className="st-input st-pe-bvalue"
+        value={text}
+        min={kind === "number" ? 1 : kind === "year" ? 2025 : undefined}
+        max={kind === "number" ? 100 : kind === "year" ? 2100 : undefined}
+        inputMode={type === "number" ? "numeric" : undefined}
+        disabled={disabled}
+        onChange={(e) => {
+          const next = e.target.value;
+          setDraft({ of: any.value, text: next });
+          const value = kind === "number" && /^\d{1,3}$/.test(next) ? next.padStart(3, "0") : next;
+          if (validBadgeValue(any.tier, value) && value !== any.value) onValue(value);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+    </div>
+  );
+}
+
+/**
+ * The award badge on the picture. Every badge is always on offer: the site's
+ * own awards first (the real ones, drawn by the storefront), then all six
+ * badges with a date set by hand (lib/studio/badges.ts). Then its art, colour
+ * and corner as rows (name left, choice right) and its size as a slider, like
+ * the scene controls above it.
+ */
+export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: SiteAward[]; badge: MockupBadge | null; onBadge: (next: MockupBadge | null) => void; disabled?: boolean }) {
+  const uid = useId();
+  const any = badge ? parseAnyBadge(badge.award) : null;
+  const size = badge ? `${Math.round(badge.size * 100)}%` : "";
+  const fill = badge ? Math.min(100, Math.max(0, ((badge.size - BADGE_SIZE_MIN) / (BADGE_SIZE_MAX - BADGE_SIZE_MIN)) * 100)) : 0;
+  /** Another badge, keeping where it sits and how big it is; a tier comes in its own colours, as designed. */
+  const pick = (award: string, theme?: MockupBadge["theme"]) => onBadge(badge ? { ...badge, award, ...(theme ? { theme } : {}) } : defaultBadge(award, theme));
+  const pickTier = (tier: BadgeTier, theme: MockupBadge["theme"]) => {
+    if (any?.tier === tier) return;
+    // Keep the day already on the badge where the next one also carries a date.
+    const day = (any && badgeDay(any)) ?? today();
+    pick(anyBadgeRef(tier, badgeValueFor(tier, day)), theme);
+  };
+  return (
+    <div className="st-pe-bctl">
       <div className="st-pe-chips" role="group" aria-label="Award badge">
         <button type="button" className="st-chip st-chip-sm" aria-pressed={badge === null} onClick={() => onBadge(null)} disabled={disabled}>
           No badge
         </button>
         {awards.map((a) => (
-          <button
-            key={a.slug}
-            type="button"
-            className="st-chip st-chip-sm"
-            aria-pressed={badge?.award === a.slug}
-            onClick={() => onBadge(badge ? { ...badge, award: a.slug } : defaultBadge(a.slug))}
-            disabled={disabled}
-          >
+          <button key={a.slug} type="button" className="st-chip st-chip-sm" aria-pressed={badge?.award === a.slug} onClick={() => pick(a.slug)} disabled={disabled}>
             {a.name}
           </button>
         ))}
       </div>
+      <div className="st-pe-every">
+        <p id={`${uid}-every`} className="st-pe-opt-label">
+          Every badge
+        </p>
+        <div className="st-pe-chips" role="group" aria-labelledby={`${uid}-every`}>
+          {BADGE_TIERS.map((t) => (
+            <button key={t.tier} type="button" className="st-chip st-chip-sm" aria-pressed={any?.tier === t.tier} onClick={() => pickTier(t.tier, t.theme)} disabled={disabled}>
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <p className="st-note">
+          {awards.length > 0 ? "The first row is this site's own awards. " : ""}These six are drawn with the date you set and are not checked against the site&apos;s awards: put one on a site only when it holds it.
+        </p>
+      </div>
+      {badge && any && <BadgeValue key={any.tier} id={`${uid}-value`} any={any} onValue={(value) => onBadge({ ...badge, award: anyBadgeRef(any.tier, value) })} disabled={disabled} />}
       {badge && (
-        <>
-          <div className="st-pe-row">
+        <div className="st-pe-opts">
+          <div className="st-pe-opt">
+            <span className="st-pe-opt-label" aria-hidden="true">
+              Art
+            </span>
             <Segmented
               kind="radio"
               size="sm"
@@ -179,10 +272,15 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
               value={badge.shape}
               onChange={(shape) => onBadge({ ...badge, shape, size: shape === badge.shape ? badge.size : shape === "tag" ? 0.42 : 0.24 })}
               options={[
-                { value: "seal", label: "Seal" },
-                { value: "tag", label: "Tag" },
+                { value: "seal", label: "Seal", disabled },
+                { value: "tag", label: "Tag", disabled },
               ]}
             />
+          </div>
+          <div className="st-pe-opt">
+            <span className="st-pe-opt-label" aria-hidden="true">
+              Colour
+            </span>
             <Segmented
               kind="radio"
               size="sm"
@@ -190,33 +288,71 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
               value={badge.theme}
               onChange={(theme) => onBadge({ ...badge, theme })}
               options={[
-                { value: "light", label: "Light" },
-                { value: "dark", label: "Dark" },
+                { value: "light", label: "Light", disabled },
+                { value: "dark", label: "Dark", disabled },
               ]}
             />
           </div>
-          <div className="st-pe-row">
-            <div className="st-pe-corners" role="group" aria-label="Badge corner">
-              {CORNERS.map((c) => (
-                <button key={c.value} type="button" className="st-chip st-chip-sm" aria-pressed={badge.corner === c.value} aria-label={c.label} title={c.label} onClick={() => onBadge({ ...badge, corner: c.value })}>
-                  <span aria-hidden="true">{c.glyph}</span>
-                </button>
-              ))}
-            </div>
-            <label className="st-pe-size">
-              <span className="st-note">Size</span>
-              <input type="range" min={BADGE_SIZE_MIN} max={BADGE_SIZE_MAX} step={0.01} value={badge.size} onChange={(e) => onBadge({ ...badge, size: Number(e.target.value) })} aria-label="Badge size" />
-            </label>
+          <div className="st-pe-opt">
+            <span className="st-pe-opt-label" aria-hidden="true">
+              Corner
+            </span>
+            <Segmented
+              kind="radio"
+              size="sm"
+              label="Badge corner"
+              value={badge.corner}
+              onChange={(corner) => onBadge({ ...badge, corner })}
+              options={CORNERS.map((c) => ({
+                value: c.value,
+                label: (
+                  <>
+                    <CornerGlyph corner={c.value} />
+                    <span className="sr-only">{c.label}</span>
+                  </>
+                ),
+                disabled,
+              }))}
+            />
           </div>
-        </>
+          <div className="st-pe-slider">
+            <div className="st-pe-slider-head">
+              <label htmlFor={`${uid}-size`} className="st-pe-opt-label">
+                Size
+              </label>
+              <span className="st-pe-slider-value" aria-hidden="true">
+                {size}
+              </span>
+            </div>
+            <input
+              id={`${uid}-size`}
+              type="range"
+              className="st-pe-range"
+              min={BADGE_SIZE_MIN}
+              max={BADGE_SIZE_MAX}
+              step={0.01}
+              value={badge.size}
+              aria-valuetext={`${size} of the picture's width`}
+              disabled={disabled}
+              onChange={(e) => onBadge({ ...badge, size: Number(e.target.value) })}
+              style={{ "--mk-fill": `${fill}%` } as CSSProperties}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
+/** The Studio's own controls inside the Cover tool's: the glass segmented control and the switch. */
+const STUDIO_UI: MockupUi = {
+  choice: ({ label, value, options, onChange, block }) => <Segmented kind="radio" size="sm" block={block} label={label} value={value} options={options} onChange={onChange} />,
+  toggle: ({ label, checked, onChange }) => <Switch label={label} checked={checked} onChange={onChange} />,
+};
+
 /**
  * The scene and its framing (the Cover tool's controls, in the Studio's
- * colours). "Original" keeps the image as it is.
+ * colours, app/studio/screens/create.css). "Original" keeps the image as it is.
  */
 export function SceneFields({ lib, look, shape, onLook }: { lib: MockupLibrary; look: Look; shape: MockupFormat; onLook: (next: Look) => void }) {
   return (
@@ -229,6 +365,7 @@ export function SceneFields({ lib, look, shape, onLook }: { lib: MockupLibrary; 
         onView={(patch) => look.scene && onLook({ ...look, scene: { ...look.scene, ...patch } })}
         allowOriginal
         zoomOut
+        ui={STUDIO_UI}
       />
     </div>
   );
