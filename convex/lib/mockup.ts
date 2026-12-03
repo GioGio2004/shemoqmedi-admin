@@ -7,7 +7,8 @@ export const vMockupFormat = v.union(v.literal("portrait"), v.literal("square"),
 export const vMockupBadge = v.object({
   /** Award slug (the storefront serves its art at /badge/<slug>/png). */
   award: v.string(),
-  shape: v.union(v.literal("seal"), v.literal("tag")),
+  /** The round seal, the horizontal tag or the tall spine (in its award's own colour: `theme` doesn't change it). */
+  shape: v.union(v.literal("seal"), v.literal("tag"), v.literal("spine")),
   theme: v.union(v.literal("light"), v.literal("dark")),
   corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")),
   /** The badge's width as a share of the picture's width (the Studio offers 0.1 to 0.6). */

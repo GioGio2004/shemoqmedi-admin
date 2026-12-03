@@ -50,7 +50,7 @@ The `app/` folder has two route groups and a few special files.
 | Route | File | What it does |
 | --- | --- | --- |
 | `/api/menu` | `app/api/menu/route.ts` | JSON for the header mega menu: search index, counts, covers. ISR 300. Fetched only when someone opens the menu. |
-| `/badge/[slug]` | `app/badge/[slug]/route.ts` | The badge SVG for a real award. Options `?shape=seal`, `?theme=light` or `dark`, `?motion=1`. Unknown or revoked awards get 404. |
+| `/badge/[slug]` | `app/badge/[slug]/route.ts` | The badge SVG for a real award. Options `?shape=seal` or `?shape=spine` (the tall tab, 180 × 600, always in the award's own colour), `?theme=light` or `dark`, `?motion=1`. Unknown or revoked awards get 404. |
 | `/sitemap.xml` | `app/sitemap.ts` | Sitemap with images and video. ISR 3600. |
 | `/robots.txt` | `app/robots.ts` | Allows everything except `/api/` |
 | `/opengraph-image` | `app/opengraph-image.tsx` | Default 1200 by 630 share card, built once |

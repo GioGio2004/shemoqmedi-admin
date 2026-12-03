@@ -35,16 +35,19 @@ export function formatDay(day: string) {
 /**
  * Embed code for a badge: the image links to the award page (a followed
  * link, no nofollow). "tag" is the horizontal strip (its width follows its
- * text, so only the height is set); "seal" the round one. Both in the
- * award's own colours. The site's /account/badges page builds the same code
- * with more options (shemoqmedi/lib/badgeInfo.ts embedCode).
+ * text, so only the height is set); "seal" the round one; "spine" the tall
+ * tab (60 x 200). All in the award's own colours. The site's /account/badges
+ * page builds the same code with more options (shemoqmedi/lib/badgeInfo.ts
+ * embedCode), including pinning it to the window.
  */
-export function embedCode(slug: string, label: string, shape: "tag" | "seal" = "tag") {
+export function embedCode(slug: string, label: string, shape: "tag" | "seal" | "spine" = "tag") {
   const base = siteUrl();
   const img =
     shape === "seal"
       ? `<img src="${base}/badge/${slug}?shape=seal" alt="${label} — Shemoqmedi" width="128" height="128" loading="lazy" style="display:block">`
-      : `<img src="${base}/badge/${slug}" alt="${label} — Shemoqmedi" height="56" loading="lazy" style="display:block">`;
+      : shape === "spine"
+        ? `<img src="${base}/badge/${slug}?shape=spine" alt="${label} — Shemoqmedi" width="60" height="200" loading="lazy" style="display:block">`
+        : `<img src="${base}/badge/${slug}" alt="${label} — Shemoqmedi" height="56" loading="lazy" style="display:block">`;
   return `<a href="${base}/awards/${slug}" target="_blank" rel="noopener" title="${label} on Shemoqmedi">${img}</a>`;
 }
 
@@ -150,7 +153,7 @@ export const awardAnnounced = internalAction({
               `${data.listing.title} won ${label} on Shemoqmedi. Congratulations: the jury scored it among the best websites of its round.`,
               contact.claimUrl
                 ? "Claim your listing (free, one minute) to collect your badge. Claiming also turns the link to your site into a followed link."
-                : "Collect your badge to show the award on your site. It links back to your award page, and you can pick the round seal or the strip, light or dark.",
+                : "Collect your badge to show the award on your site. It links back to your award page, and you can pick the round seal, the strip or the tall spine that stands on your site's edge.",
             ];
         const sections = extras ? verdictSections(extras.summary) : [];
         // The award's A4 certificate is private to the site's owner: it opens
@@ -182,7 +185,10 @@ export const awardAnnounced = internalAction({
           eyebrow: honorary ? "First 100" : name,
           headline: honorary ? `${data.listing.title} is one of the First 100` : `${data.listing.title} won ${name}`,
           preheader: honorary ? "Your honorary badge is ready." : "Congratulations. Your badge is ready to collect.",
-          badges: [{ src: `${siteUrl()}/badge/${award.slug}/png?shape=seal`, alt: `${label} badge`, href: pageUrl, width: 240 }],
+          badges: [
+            { src: `${siteUrl()}/badge/${award.slug}/png?shape=seal`, alt: `${label} badge`, href: pageUrl, width: 240 },
+            { src: `${siteUrl()}/badge/${award.slug}/png?shape=spine`, alt: `${label} spine badge`, href: pageUrl, width: 72 },
+          ],
           primary: collect,
           sections,
           image: extras?.cover ? { src: extras.cover, alt: `${data.listing.title} screenshot`, href: listingUrl } : undefined,

@@ -185,7 +185,7 @@ An honorary badge for the first hundred sites (`FIRST_100 = 100`).
 Badges are earned only. There is no way to make a badge for an award a site did not win.
 
 - The storefront route `/badge/<slug>` draws the badge image. It looks the award up with `awards.getBySlug`, which returns only an **active** award on a **public** listing. A revoked award, or a site that was unpublished, has no badge.
-- The embed code links the image to `/awards/<slug>` with a followed link. It comes in two shapes: the horizontal "tag" and the round "seal" (`embedCode` in `convex/notify.ts`).
+- The embed code links the image to `/awards/<slug>` with a followed link. It comes in three shapes: the horizontal "tag", the round "seal" and the tall "spine", in the award's own colour, for the edge of the winner's site (`embedCode` in `convex/notify.ts`).
 - Owners copy the code from `/account/badges`. That page uses `awards.mine`, which returns awards only for listings the signed-in user owns (`ownerId`).
 
 ## The audit log

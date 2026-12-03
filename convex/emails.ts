@@ -84,7 +84,7 @@ export type Message = {
   eyebrow?: string;
   /** A wide image under the header (the site's screenshot). */
   image?: EmailImage;
-  /** Award badges (PNG from the site's /badge/<slug>/png), centred under the headline. */
+  /** Award badges (PNG from the site's /badge/<slug>/png), side by side and centred under the headline. */
   badges?: { src: string; alt: string; href?: string; width: number }[];
   /** Big headline at the top. */
   headline?: string;

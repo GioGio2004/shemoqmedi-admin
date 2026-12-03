@@ -190,8 +190,10 @@ export function emailHtml(
     const img = `<img src="${escapeHtml(b.src)}" alt="${escapeHtml(b.alt)}" width="${b.width}" style="display:inline-block;width:${b.width}px;max-width:100%;height:auto;border:0">`;
     return b.href ? `<a href="${escapeHtml(b.href)}" style="text-decoration:none">${img}</a>` : img;
   };
+  // Side by side, centred and wrapping (a seal with its spine); clients that
+  // ignore inline-block (Outlook desktop) stack them instead.
   const badges = opts.badges?.length
-    ? `<div style="text-align:center;margin:6px 0 26px">${opts.badges.map((b) => `<div style="margin:0 0 14px">${badgeImg(b)}</div>`).join("")}</div>`
+    ? `<div style="text-align:center;margin:6px 0 26px;font-size:0">${opts.badges.map((b) => `<div style="display:inline-block;vertical-align:middle;margin:0 9px 14px">${badgeImg(b)}</div>`).join("")}</div>`
     : "";
   const sections = (opts.sections ?? [])
     .map(

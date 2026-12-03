@@ -360,12 +360,21 @@ export const results = internalAction({
         eyebrow: won.length ? "Award" : "Jury results",
         headline,
         preheader: scored ? `Final score ${summary.final!.toFixed(2)} / 10.` : "Voting has closed.",
-        badges: d.awards.map((a) => ({
-          src: `${base}/badge/${a.slug}/png?shape=seal`,
-          alt: `${a.name} badge`,
-          href: `${base}/awards/${a.slug}`,
-          width: d.awards.length > 1 ? 160 : 220,
-        })),
+        // Each award's seal with its spine beside it.
+        badges: d.awards.flatMap((a) => [
+          {
+            src: `${base}/badge/${a.slug}/png?shape=seal`,
+            alt: `${a.name} badge`,
+            href: `${base}/awards/${a.slug}`,
+            width: d.awards.length > 1 ? 160 : 220,
+          },
+          {
+            src: `${base}/badge/${a.slug}/png?shape=spine`,
+            alt: `${a.name} spine badge`,
+            href: `${base}/awards/${a.slug}`,
+            width: d.awards.length > 1 ? 48 : 66,
+          },
+        ]),
         primary,
         sections,
         image: d.cover ? { src: d.cover, alt: `${d.title} screenshot`, href: url } : undefined,

@@ -1,14 +1,16 @@
 import "server-only";
 import { CROW, CROW_HEIGHT, GLYPHS, SEAL_ARC, SEAL_WORD, TAG_TITLE, UNITS_PER_EM } from "./art";
+import { SPINE } from "./spineArt";
 import { badgeLine, badgeTier, type AnyBadge, type BadgeTier } from "@/lib/studio/badges";
 
 // Draws an award badge from the artwork (lib/badge/art.ts): the round seal or
 // the horizontal tag, light or dark, with its date (or First 100 number) set
-// in the same lettering. The same drawing as the storefront's lib/badgeSvg.ts
+// in the same lettering; or the tall spine (lib/badge/spineArt.ts) in the
+// award's own colour, without a date. The same drawing as the storefront's lib/badgeSvg.ts
 // (keep the two in step), without the motion. Server only: it carries the
 // artwork, and only the Studio's admin route (/api/studio/badge) serves it.
 
-export type BadgeShape = "seal" | "tag";
+export type BadgeShape = "seal" | "tag" | "spine";
 export type BadgeTheme = "light" | "dark";
 
 export const SEAL_SIZE = 512;
@@ -89,9 +91,40 @@ function text(line: Line, fill: string) {
   return `<g fill="${fill}"><g transform="translate(${line.x} ${line.y}) scale(${s} ${-s})">${letters}</g></g>`;
 }
 
-/** The badge as a standalone SVG document, with its size in px (seal 512 x 512; tag 112 high, as wide as its text). */
+/**
+ * The spine's ground and ink: the whole tab in the award's colour. The edge
+ * is the ground's own colour, except on the off-white Best Solo Creation.
+ * The same as the storefront's SPINE_PALETTE (lib/badgeSvg.ts).
+ */
+const SPINE_PALETTE: Record<BadgeTier, { bg: string; ink: string; edge?: string }> = {
+  HM: { bg: "#9EA2A8", ink: BLACK },
+  SOTD: { bg: BLACK, ink: WHITE },
+  SOTM: { bg: RED, ink: WHITE },
+  SOTY: { bg: BLACK, ink: GOLD },
+  BSC: { bg: "#F4F1EA", ink: BLACK, edge: "rgba(10,10,10,0.14)" },
+  F100: { bg: "#FF4D00", ink: BLACK },
+};
+
+/** The spine (180 x 600): its name, a rule, SHEMOQMEDI stacked, the crow on a rule at the foot. It has no theme and no date. */
+function spineSvg(tier: BadgeTier) {
+  const { bg, ink, edge } = SPINE_PALETTE[tier];
+  const e = SPINE.edge;
+  const rect = (r: { x: number; y: number; width: number; height: number }) => `<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" fill="${ink}"/>`;
+  const body =
+    `<rect x="${e / 2}" y="${e / 2}" width="${SPINE.width - e}" height="${SPINE.height - e}" fill="${bg}" stroke="${edge ?? bg}" stroke-width="${e}"/>` +
+    `<path fill="${ink}" d="${SPINE.title[tier]}"/>` +
+    rect(SPINE.rule) +
+    `<path fill="${ink}" d="${SPINE.stack}"/>` +
+    `<g><path fill="${ink}" transform="${crowAt(SPINE.crow.x, SPINE.crow.width, SPINE.crow.perchTop)}" d="${CROW}"/></g>` +
+    rect(SPINE.perch);
+  const { width, height } = SPINE;
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${body}</svg>`, width, height };
+}
+
+/** The badge as a standalone SVG document, with its size in px (seal 512 x 512; tag 112 high, as wide as its text; spine 180 x 600). */
 export function badgeSvg({ badge, shape, theme }: { badge: AnyBadge; shape: BadgeShape; theme?: BadgeTheme }) {
   const tier = badge.tier;
+  if (shape === "spine") return spineSvg(tier);
   const p = palette(tier, theme ?? badgeTier(tier)?.theme ?? "light");
   const date = badgeLine(badge);
   const lines: Line[] = [];

@@ -54,7 +54,7 @@ need it 100% all of them"). A badge's `award` is one of two things
 (`lib/studio/badges.ts`):
 
 - a real award's slug: the site's own award, the storefront's art for it
-  (`/badge/<award slug>/png?shape=seal|tag&theme=light|dark`), gone if the
+  (`/badge/<award slug>/png?shape=seal|tag|spine&theme=light|dark`; the spine has one look per award and ignores the theme), gone if the
   award is revoked;
 - `any:<TIER>:<value>`: any of the six badges (SOTD, SOTM, SOTY, HM, BSC,
   F100) with the date, month, year or First 100 number set by hand, drawn by
@@ -85,7 +85,10 @@ Device scenes have a **screen edge colour** besides the device colour: the
 band of glass or frame around the screen (`recipe.bezel`, measured by
 `cover-studio/bezel.py`: its own colour and its width past the screen on each
 side). The renderer swaps that colour and keeps the light on it; it is stored
-as `bezel` in the mockup settings.
+as `bezel` in the mockup settings. On the band's outer rim (where the old
+colour fades into the body or the background, and the body's lit chamfer
+sits) nothing may stand out from the new colour towards the old one, so no
+thin line of the old colour is left around the new edge.
 
 ## 2. Videos
 

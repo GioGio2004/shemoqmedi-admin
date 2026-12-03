@@ -95,6 +95,21 @@ describe("every badge", () => {
     if (sheet) writeFileSync(sheet, `<!doctype html><meta charset="utf-8"><title>badges</title><body style="margin:24px;background:#8a8780;display:flex;flex-wrap:wrap;gap:20px;align-items:center">${out.map((svg) => svg.replace("<svg ", '<svg style="height:150px;width:auto" ')).join("")}</body>`);
   });
 
+  it("draws every badge as a spine: 180 x 600 in its award's own colour, the same whatever the theme", () => {
+    const grounds: Record<string, string> = { SOTD: "#0B0B0C", SOTM: "#E5261A", SOTY: "#0B0B0C", HM: "#9EA2A8", BSC: "#F4F1EA", F100: "#FF4D00" };
+    for (const t of BADGE_TIERS) {
+      const badge = { tier: t.tier, value: badgeValueFor(t.tier, "2026-12-03") };
+      const spine = badgeSvg({ badge, shape: "spine" });
+      expect([spine.width, spine.height]).toEqual([180, 600]);
+      expect(spine.svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 600"')).toBe(true);
+      expect(spine.svg).not.toMatch(/undefined|NaN|<use /);
+      expect(spine.svg).toContain(`fill="${grounds[t.tier]}"`);
+      // SOTY keeps a black ground with gold lettering, never a gold ground.
+      if (t.tier === "SOTY") expect(spine.svg).toContain('fill="#D9A63A"');
+      for (const theme of ["light", "dark"] as const) expect(badgeSvg({ badge, shape: "spine", theme }).svg).toBe(spine.svg);
+    }
+  });
+
   it("the artwork stays on the server: only the drawing imports it, and the route is for admins", () => {
     const svg = readFileSync("lib/badge/svg.ts", "utf8");
     expect(svg).toMatch(/^import "server-only";/);

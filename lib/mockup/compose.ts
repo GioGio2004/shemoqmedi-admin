@@ -277,6 +277,23 @@ void main() {
     // Still the edge's own colour; right at the screen it always is (the rim blends both).
     float like = max(1.0 - smoothstep(0.1, 0.2, max(diff.r, max(diff.g, diff.b))), 1.0 - smoothstep(uBezelSnap, 2.0 * uBezelSnap, abs(eIn)));
     dev += a * (uBezel - uBezelRef) * band * (1.0 - sk) * like * (1.0 - paint);
+    // The edge's outer rim: in the photo the old edge colour fades into the
+    // body there, and the body's lit chamfer sits right next to it. Those
+    // pixels are neither the edge's colour nor coloured enough for the device
+    // colour, so they would stay a thin line of the old colour around the
+    // new edge. On the rim nothing may stand out from the new colour towards
+    // the old one (lighter, when a light edge was made dark; darker, when a
+    // dark one was made light): it takes the new colour.
+    vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float yNew = dot(uBezel, luma);
+    float toward = dot(uBezelRef, luma) - yNew;
+    float reach = 0.5 * uBezelSnap + 0.5 * px;
+    float rim = clamp((eOut + reach) / px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(uBezelSnap, 2.0 * uBezelSnap, eOut))
+      * smoothstep(uBezelSnap, 2.0 * uBezelSnap, -eIn) * (1.0 - sk);
+    if (a > 0.02 && rim > 0.0) {
+      float off = (dot(max(dev, 0.0) / a, luma) - yNew) * sign(toward);
+      dev = mix(dev, a * uBezel, rim * smoothstep(0.0, 0.08, off) * smoothstep(0.02, 0.06, abs(toward)));
+    }
   }
   vec3 c = clamp(dev + b * uBg, 0.0, 1.0);
 

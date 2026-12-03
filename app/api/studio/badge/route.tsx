@@ -2,7 +2,7 @@ import { badgePng } from "@/lib/badge/png";
 import { getDocsViewer } from "@/lib/docsAccess";
 import { parseAnyBadge } from "@/lib/studio/badges";
 
-// /api/studio/badge?ref=any:<TIER>:<value>&shape=seal|tag&theme=light|dark
+// /api/studio/badge?ref=any:<TIER>:<value>&shape=seal|tag|spine&theme=light|dark
 //
 // Any of the six award badges as a PNG, for the Studio's post pictures (the
 // "Every badge" chips, lib/studio/badges.ts). Admins only: the storefront
@@ -18,5 +18,6 @@ export async function GET(request: Request) {
   const badge = parseAnyBadge(query.get("ref") ?? "");
   if (!badge) return new Response("No such badge", { status: 404, headers: { "Cache-Control": "no-store" } });
   const theme = query.get("theme");
-  return badgePng(badge, query.get("shape") === "tag" ? "tag" : "seal", theme === "light" || theme === "dark" ? theme : undefined, { "Cache-Control": "private, max-age=3600" });
+  const shape = query.get("shape");
+  return badgePng(badge, shape === "tag" || shape === "spine" ? shape : "seal", theme === "light" || theme === "dark" ? theme : undefined, { "Cache-Control": "private, max-age=3600" });
 }

@@ -211,6 +211,9 @@ function BadgeValue({ id, any, onValue, disabled }: { id: string; any: AnyBadge;
   );
 }
 
+/** A badge's width share when its art is picked: the wide tag bigger, the tall spine narrow. */
+const BADGE_START_SIZE: Record<MockupBadge["shape"], number> = { seal: 0.24, tag: 0.42, spine: 0.12 };
+
 /**
  * The award badge on the picture. Every badge is always on offer: the site's
  * own awards first (the real ones, drawn by the storefront), then all six
@@ -270,29 +273,33 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
               size="sm"
               label="Badge art"
               value={badge.shape}
-              onChange={(shape) => onBadge({ ...badge, shape, size: shape === badge.shape ? badge.size : shape === "tag" ? 0.42 : 0.24 })}
+              onChange={(shape) => onBadge({ ...badge, shape, size: shape === badge.shape ? badge.size : BADGE_START_SIZE[shape] })}
               options={[
                 { value: "seal", label: "Seal", disabled },
                 { value: "tag", label: "Tag", disabled },
+                { value: "spine", label: "Spine", disabled },
               ]}
             />
           </div>
-          <div className="st-pe-opt">
-            <span className="st-pe-opt-label" aria-hidden="true">
-              Colour
-            </span>
-            <Segmented
-              kind="radio"
-              size="sm"
-              label="Badge colour"
-              value={badge.theme}
-              onChange={(theme) => onBadge({ ...badge, theme })}
-              options={[
-                { value: "light", label: "Light", disabled },
-                { value: "dark", label: "Dark", disabled },
-              ]}
-            />
-          </div>
+          {/* The spine comes in its award's own colour only. */}
+          {badge.shape !== "spine" && (
+            <div className="st-pe-opt">
+              <span className="st-pe-opt-label" aria-hidden="true">
+                Colour
+              </span>
+              <Segmented
+                kind="radio"
+                size="sm"
+                label="Badge colour"
+                value={badge.theme}
+                onChange={(theme) => onBadge({ ...badge, theme })}
+                options={[
+                  { value: "light", label: "Light", disabled },
+                  { value: "dark", label: "Dark", disabled },
+                ]}
+              />
+            </div>
+          )}
           <div className="st-pe-opt">
             <span className="st-pe-opt-label" aria-hidden="true">
               Corner

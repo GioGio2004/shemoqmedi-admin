@@ -39,6 +39,19 @@ function snippet(a: Award) {
   );
 }
 
+/**
+ * The spine pinned to the right edge of the window, halfway down: the tall
+ * tab in the award's colour, 60 x 200 on the page (the storefront's
+ * embedCode with shape "spine" and the pin on).
+ */
+function spineSnippet(a: Award) {
+  return (
+    `<div style="position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:9999">` +
+    `<a href="${STOREFRONT_URL}/awards/${a.slug}" target="_blank" rel="noopener" title="${label(a)} on Shemoqmedi">` +
+    `<img src="${STOREFRONT_URL}/badge/${a.slug}?shape=spine" alt="${label(a)} — Shemoqmedi" width="60" height="200" loading="lazy" style="display:block"></a></div>`
+  );
+}
+
 function email(listing: Listing, a: Award) {
   const name = listing.submitter?.name.split(" ")[0] || listing.creditName;
   return [
@@ -53,7 +66,7 @@ function email(listing: Listing, a: Award) {
     "",
     snippet(a),
     "",
-    `The round seal, light and dark versions and every badge your site has won are on your account once you claim the site: ${STOREFRONT_URL}/account/badges`,
+    `The round seal, the tall spine that stands on your site's edge, light and dark versions and every badge your site has won are on your account once you claim the site: ${STOREFRONT_URL}/account/badges`,
     "",
     "If your studio keeps an awards or press page, we'd be glad to be listed there too.",
     "",
@@ -106,6 +119,7 @@ export function BadgeKit({ listing }: { listing: Listing }) {
       <div className="flex flex-wrap items-center gap-5">
         <img src={`${STOREFRONT_URL}/badge/${award.slug}?shape=seal`} alt="" width={96} height={96} />
         <img src={`${STOREFRONT_URL}/badge/${award.slug}`} alt={label(award)} height={56} className="h-14 w-auto" />
+        <img src={`${STOREFRONT_URL}/badge/${award.slug}?shape=spine`} alt="" width={36} height={120} />
       </div>
       <p className="text-sm text-black/70">
         The owner gets this by email when the award is announced; resend it if needed.
@@ -120,6 +134,7 @@ export function BadgeKit({ listing }: { listing: Listing }) {
       </p>
       <div className="flex flex-wrap gap-3">
         <CopyButton text={snippet(award)} label="Copy badge code" />
+        <CopyButton text={spineSnippet(award)} label="Copy spine code" />
         <CopyButton text={message} label="Copy email" />
       </div>
       <label className="grid gap-2">

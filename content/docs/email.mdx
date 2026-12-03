@@ -39,7 +39,7 @@ Set these on the Convex deployment, not in Next.
 
 Details worth knowing:
 
-- **Award winner.** If the listing is unclaimed, the email carries the listing's claim link and a "Claim your badge" button. If it is claimed, the email carries the badge embed code (tag and round seal) and a link to `/account/badges`. It is sent once: a successful send sets `awards.notifiedAt`. The honorary First 100 tier uses the same email with "is one of the" wording.
+- **Award winner.** If the listing is unclaimed, the email carries the listing's claim link and a "Claim your badge" button. The email shows the award's seal with its spine beside it. If it is claimed, the email carries the badge embed code (tag and round seal) and a link to `/account/badges`, where the spine is on offer too. It is sent once: a successful send sets `awards.notifiedAt`. The honorary First 100 tier uses the same email with "is one of the" wording.
 - **You're featured.** Sent at most once per listing: `emails.alreadySent` checks `emailLog` for a `featured` row with status `sent`. Skipped if the listing is no longer public.
 - **One-off email.** The body may contain the placeholder `{claimLink}`, replaced by the listing's claim link. It only works with `listingSlug` on an unclaimed listing. Subject 1 to 200 characters, body up to 10,000.
 - **Jury invite.** The admin's browser asks for confirmation first. The link is private and works once.
