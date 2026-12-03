@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { showError } from "./Alerts";
 import { useState } from "react";
 import { useMutation } from "convex/react";
@@ -7,6 +8,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { LIMITS } from "@/convex/lib/taxonomy";
+import { siteHost } from "@/lib/captureMatch";
 import { MediaPicker, MultiImagePicker, VideoQualityPicker, useMediaUpload, useVideoQuality, type UploadKind } from "./MediaUpload";
 import { ListingMockupStudio, ListingVideoMockupStudio, type MockupTarget } from "./MockupStudio";
 
@@ -360,7 +362,12 @@ export function MediaPanel({ listing }: { listing: Listing }) {
       <p className="mb-6 text-xs leading-relaxed text-black/55">
         Up to {LIMITS.gallery + 1} screenshots: the cover plus {LIMITS.gallery} more. Drop new files, then upload
         them. Nothing changes until you press the button. &ldquo;Make mockup&rdquo; puts a screenshot, or the preview
-        video, into a licensed device scene from your mockup folder; the original is kept.
+        video, into a licensed device scene from your mockup folder; the original is kept. Took them with the
+        Shemoqmedi Capture extension?{" "}
+        <Link href={`/captures?host=${encodeURIComponent(siteHost(listing.url))}`} className="admin-text-link">
+          Open the Captures inbox
+        </Link>
+        .
       </p>
       <div className="grid gap-10">
         <div className="grid gap-8 md:grid-cols-2">
