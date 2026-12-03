@@ -11,7 +11,7 @@ export const vMockupBadge = v.object({
   shape: v.union(v.literal("seal"), v.literal("tag"), v.literal("spine")),
   theme: v.union(v.literal("light"), v.literal("dark")),
   corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")),
-  /** The badge's width as a share of the picture's width (the Studio offers 0.1 to 0.6). */
+  /** The badge's width as a share of the picture's width (the Studio offers 0.1 to 0.6; the narrow spine from 0.04). */
   size: v.number(),
 });
 

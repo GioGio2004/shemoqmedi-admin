@@ -41,7 +41,7 @@ import {
   type MockupOf,
 } from "../components/studio/queue/mediaEdit";
 import { uploadDeviceImage, uploadMadePicture } from "../components/studio/queue/upload";
-import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, FEED_SHAPES, SHAPES, VIDEO_SIZES, ZOOM_MAX, ZOOM_OUT_MIN, badgeBox, badgeUrl, defaultBadge, frameScene, minZoom, type MockupFormat } from "../lib/studio/postImage";
+import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, FEED_SHAPES, SPINE_SIZE_MIN, SHAPES, VIDEO_SIZES, ZOOM_MAX, ZOOM_OUT_MIN, badgeBox, badgeSizeMin, badgeUrl, defaultBadge, frameScene, minZoom, type MockupFormat } from "../lib/studio/postImage";
 import { POST_VIDEO_INPUT_MAX, POST_VIDEO_MAX_BYTES, postVideoProblem } from "../lib/studio/postVideo";
 import { bitrateFor, plainSize } from "../lib/mockup/video";
 
@@ -1096,6 +1096,11 @@ describe("postImage: shapes and the award badge", () => {
     expect(badgeBox(1440, 1800, { corner: "tl", size: 0 }, 1).w).toBe(144);
     expect(badgeBox(1440, 1800, { corner: "tl", size: 5 }, 1).w).toBe(864);
     expect(badgeBox(1440, 1800, { corner: "tl", size: BADGE_SIZE_MAX }, 1).w).toBe(864);
+    // The narrow spine goes smaller (4% of the width); the seal and the tag stop at 10%.
+    expect([SPINE_SIZE_MIN, badgeSizeMin("spine"), badgeSizeMin("seal"), badgeSizeMin("tag"), badgeSizeMin()]).toEqual([0.04, 0.04, 0.1, 0.1, 0.1]);
+    expect(badgeBox(1440, 1800, { corner: "br", size: 0.04, shape: "spine" }, 0.3).w).toBe(58);
+    expect(badgeBox(1440, 1800, { corner: "br", size: 0.01, shape: "spine" }, 0.3).w).toBe(58);
+    expect(badgeBox(1440, 1800, { corner: "br", size: 0.04, shape: "seal" }, 1).w).toBe(144);
     // A tall badge on a wide picture: the height is what runs out, and the width follows the art.
     expect(badgeBox(1920, 1080, { corner: "br", size: 0.6 }, 0.5)).toEqual({ x: 1920 - 49 - 491, y: 49, w: 491, h: 982 });
 

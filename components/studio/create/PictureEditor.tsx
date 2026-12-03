@@ -15,7 +15,7 @@ import {
 import type { MockupView } from "@/lib/mockup/compose";
 import { placeholderShot, type LoadedMockup } from "@/lib/mockup/library";
 import { BADGE_TIERS, anyBadgeRef, badgeDay, badgeTier, badgeValueFor, parseAnyBadge, validBadgeValue, type AnyBadge, type BadgeTier, type BadgeValueKind } from "@/lib/studio/badges";
-import { BADGE_SIZE_MAX, BADGE_SIZE_MIN, SHAPES, badgeBox, badgeUrl, defaultBadge, frameScene, type MockupBadge, type MockupFormat } from "@/lib/studio/postImage";
+import { BADGE_SIZE_MAX, SHAPES, badgeBox, badgeSizeMin, badgeUrl, defaultBadge, frameScene, type MockupBadge, type MockupFormat } from "@/lib/studio/postImage";
 import { Segmented, Switch } from "../ui";
 
 // One post picture or video in the making: a screenshot (or a video, playing
@@ -225,7 +225,9 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
   const uid = useId();
   const any = badge ? parseAnyBadge(badge.award) : null;
   const size = badge ? `${Math.round(badge.size * 100)}%` : "";
-  const fill = badge ? Math.min(100, Math.max(0, ((badge.size - BADGE_SIZE_MIN) / (BADGE_SIZE_MAX - BADGE_SIZE_MIN)) * 100)) : 0;
+  // The spine may go smaller than the seal and the tag (it is narrow).
+  const min = badgeSizeMin(badge?.shape);
+  const fill = badge ? Math.min(100, Math.max(0, ((badge.size - min) / (BADGE_SIZE_MAX - min)) * 100)) : 0;
   /** Another badge, keeping where it sits and how big it is; a tier comes in its own colours, as designed. */
   const pick = (award: string, theme?: MockupBadge["theme"]) => onBadge(badge ? { ...badge, award, ...(theme ? { theme } : {}) } : defaultBadge(award, theme));
   const pickTier = (tier: BadgeTier, theme: MockupBadge["theme"]) => {
@@ -335,7 +337,7 @@ export function BadgeControls({ awards, badge, onBadge, disabled }: { awards: Si
               id={`${uid}-size`}
               type="range"
               className="st-pe-range"
-              min={BADGE_SIZE_MIN}
+              min={min}
               max={BADGE_SIZE_MAX}
               step={0.01}
               value={badge.size}

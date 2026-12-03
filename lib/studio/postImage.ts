@@ -58,6 +58,13 @@ export const FEED_SHAPES: MockupFormat[] = ["portrait", "square", "vertical", "w
 
 export const BADGE_SIZE_MIN = 0.1;
 export const BADGE_SIZE_MAX = 0.6;
+/** The tall spine is narrow, so it may go smaller than the seal and the tag. */
+export const SPINE_SIZE_MIN = 0.04;
+
+/** The smallest width share a badge of this art may have. */
+export function badgeSizeMin(shape?: MockupBadge["shape"]) {
+  return shape === "spine" ? SPINE_SIZE_MIN : BADGE_SIZE_MIN;
+}
 
 /** A new badge for an award: the round seal, bottom left. */
 export function defaultBadge(award: string, theme: MockupBadge["theme"] = "light"): MockupBadge {
@@ -78,13 +85,14 @@ export function badgeUrl(badge: Pick<MockupBadge, "award" | "shape" | "theme">) 
 
 /**
  * Where the badge sits on a width x height picture, in px: its width is
- * `size` of the picture's width (kept inside the picture), its height follows
+ * `size` of the picture's width (from `badgeSizeMin` for its art up to
+ * BADGE_SIZE_MAX, kept inside the picture), its height follows
  * the art's own shape (`aspect` = width / height), with a margin of 4.5% of
  * the picture's shorter side.
  */
-export function badgeBox(width: number, height: number, badge: Pick<MockupBadge, "corner" | "size">, aspect: number) {
+export function badgeBox(width: number, height: number, badge: Pick<MockupBadge, "corner" | "size"> & { shape?: MockupBadge["shape"] }, aspect: number) {
   const margin = Math.round(Math.min(width, height) * 0.045);
-  const size = Math.min(BADGE_SIZE_MAX, Math.max(BADGE_SIZE_MIN, badge.size));
+  const size = Math.min(BADGE_SIZE_MAX, Math.max(badgeSizeMin(badge.shape), badge.size));
   const shape = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
   let w = Math.round(width * size);
   let h = Math.round(w / shape);
