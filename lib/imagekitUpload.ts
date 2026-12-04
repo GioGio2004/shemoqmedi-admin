@@ -7,7 +7,8 @@
 // that spends its free video processing units.
 //
 // Files land in /listings/<site-slug>/ as e.g.
-//   kencho-group-website-screenshot-2.webp
+//   kencho-group-agency-screenshot-2-shemoqmedi-space.webp
+// (<site>-<category>-<label>-shemoqmedi-space; convex/lib/imageNames.ts)
 // (ImageKit appends a short unique suffix so a replaced file never serves a
 // stale CDN copy). Convex (media.uploadAuth) picks the folder and file name
 // and signs them into a v2 upload token, so the browser can't upload
@@ -137,8 +138,8 @@ export async function toWebp(file: File): Promise<{ blob: Blob; width: number; h
  */
 export async function uploadToImageKit(
   file: File,
-  { site, label }: { site: string; label: string },
-  getAuth: (args: { site: string; label: string; contentType: string }) => Promise<UploadAuth>,
+  { site, label, category }: { site: string; label: string; category?: string },
+  getAuth: (args: { site: string; label: string; contentType: string; category?: string }) => Promise<UploadAuth>,
 ): Promise<RegisterArgs> {
   const kind = file.type.startsWith("video/") ? "video" : "image";
   let body: Blob = file;
@@ -151,7 +152,7 @@ export async function uploadToImageKit(
     }
   }
   const contentType = body.type || file.type;
-  const out = await postSignedUpload(body, await getAuth({ site, label, contentType }));
+  const out = await postSignedUpload(body, await getAuth({ site, label, contentType, ...(category ? { category } : {}) }));
   return {
     fileId: out.fileId,
     url: out.url,

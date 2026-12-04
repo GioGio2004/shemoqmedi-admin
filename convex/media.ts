@@ -4,7 +4,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireAdmin, requireUser } from "./authHelpers";
-import { LIMITS } from "./lib/taxonomy";
+import { LIMITS, isCategory } from "./lib/taxonomy";
+import { jurorImageBase, listingImageBase } from "./lib/imageNames";
 import { assertMedia, fail, slugify } from "./lib/listingHelpers";
 import { cleanDuration, deleteMedia, isAdminUser, mediaUrl, vMediaId, type MediaActor, type MediaId } from "./lib/media";
 import { R2_LISTING_KEY, R2_SOCIAL_KEY, deleteObject, headObject, presignPut, r2Configured, r2PublicUrl } from "./lib/r2";
@@ -91,23 +92,50 @@ export async function signUpload(args: { fileName: string; folder: string; tags:
   return { token, params, uploadUrl: UPLOAD_V2_URL };
 }
 
-/** The file name and folder a listing screenshot gets: /listings/<site>/<site>-website-<label>.<ext>. */
-export function listingUploadTarget(site: string, label: string, contentType: string) {
+/**
+ * The file name and folder a listing screenshot gets (lib/imageNames.ts):
+ * /listings/<site>/<site>-<category>-<label>-shemoqmedi-space.<ext>. A juror
+ * photo (site "jury-<name>", label "avatar", from the admin Jury page) is
+ * /listings/jury-<name>/<name>-juror-shemoqmedi-space.<ext>.
+ */
+export function listingUploadTarget(site: string, label: string, contentType: string, category?: string | null) {
   const ext = EXTENSIONS[contentType];
   if (!ext) throw new ConvexError("Screenshots must be WebP, PNG or JPEG images.");
   const slug = safeSegment(site, "site");
-  return { fileName: `${slug}-website-${safeSegment(label, "image", 40)}.${ext}`, folder: `/listings/${slug}`, tags: `listing,${slug},image` };
+  const juror = slug.startsWith("jury-") && safeSegment(label, "image") === "avatar";
+  const base = juror ? jurorImageBase(slug.slice("jury-".length)) : listingImageBase(slug, category, label);
+  return { fileName: `${base}.${ext}`, folder: `/listings/${slug}`, tags: `listing,${slug},image` };
 }
 
-/** Signed parameters for one direct browser → ImageKit screenshot upload (valid 10 minutes). */
+/** The category of the listing at /sites/<slug>, for upload names; null for a site not listed yet. */
+export const categoryForSite = internalQuery({
+  args: { slug: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { slug }) => {
+    const listing = await ctx.db
+      .query("listings")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .first();
+    return listing?.category ?? null;
+  },
+});
+
+/**
+ * Signed parameters for one direct browser → ImageKit screenshot upload (valid
+ * 10 minutes). `category` names the file for a site that isn't listed yet (the
+ * submit form); otherwise the listing's own category is used.
+ */
 export const uploadAuth = action({
-  args: { site: v.string(), label: v.string(), contentType: v.string() },
+  args: { site: v.string(), label: v.string(), contentType: v.string(), category: v.optional(v.string()) },
   returns: vUploadAuth,
-  handler: async (ctx, { site, label, contentType }) => {
+  handler: async (ctx, { site, label, contentType, category }): Promise<typeof vUploadAuth.type> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Please log in to upload.");
     await ctx.runMutation(internal.rateLimits.hit, { name: "imageUpload" });
-    return await signUpload({ ...listingUploadTarget(site, label, contentType), types: IMAGE_TYPES });
+    const known: string | null = category && isCategory(category)
+      ? category
+      : await ctx.runQuery(internal.media.categoryForSite, { slug: safeSegment(site, "site") });
+    return await signUpload({ ...listingUploadTarget(site, label, contentType, known), types: IMAGE_TYPES });
   },
 });
 

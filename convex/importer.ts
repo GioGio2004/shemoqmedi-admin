@@ -18,6 +18,7 @@ import { FLAGSHIP } from "./seed";
 import { grantAward } from "./lib/awards";
 import { domainKey, listingsOnDomain } from "./lib/domains";
 import { tbilisiDay, tbilisiMonth, tbilisiYear, weekOf } from "./lib/time";
+import { listingImageBase } from "./lib/imageNames";
 import { uploadToImageKitFromServer } from "./lib/imagekitServer";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -206,7 +207,7 @@ async function importOne(
     const type = scraped.image.type || "image/jpeg";
     const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
     const file = await uploadToImageKitFromServer(scraped.image, {
-      fileName: `${slug}-website-cover.${ext}`,
+      fileName: `${listingImageBase(slug, input.category, "cover")}.${ext}`,
       folder: `/listings/${slug}`,
       tags: ["listing", slug, "image", "import"],
     });

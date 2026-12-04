@@ -15,10 +15,11 @@
 // before: publicPhotoOf never shows an old face.
 
 import { v } from "convex/values";
-import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { uploadToImageKitFromServer } from "./lib/imagekitServer";
+import { creatorImageBase, jurorImageBase } from "./lib/imageNames";
 
 export const PORTRAIT_FOLDER = "/portraits/";
 const PORTRAIT_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -91,13 +92,35 @@ export const copy = internalAction({
       return null;
     }
     const ext = type === "image/jpeg" ? "jpg" : type.slice("image/".length);
+    const name: string = await ctx.runQuery(internal.portraits.nameFor, { userId });
     const file = await uploadToImageKitFromServer(new Blob([body], { type }), {
-      fileName: `portrait.${ext}`,
+      fileName: `${name}.${ext}`,
       folder: PORTRAIT_FOLDER,
       tags: ["portrait"],
     });
     await ctx.runMutation(internal.portraits.save, { userId, source, url: file.url, fileId: file.fileId });
     return null;
+  },
+});
+
+/**
+ * The copy's file name (lib/imageNames.ts): "<juror slug>-juror-shemoqmedi-space"
+ * for jurors, else "<creator slug>-creator-shemoqmedi-space".
+ */
+export const nameFor = internalQuery({
+  args: { userId: v.id("users") },
+  returns: v.string(),
+  handler: async (ctx, { userId }) => {
+    const juror = await ctx.db
+      .query("jurors")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .first();
+    if (juror) return jurorImageBase(juror.slug);
+    const creator = await ctx.db
+      .query("creators")
+      .withIndex("by_claimedBy", (q) => q.eq("claimedBy", userId))
+      .first();
+    return creatorImageBase(creator?.slug ?? "portrait");
   },
 });
 

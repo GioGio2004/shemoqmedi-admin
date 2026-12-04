@@ -43,10 +43,20 @@ describe("signed v2 uploads", () => {
   it("never lets a name escape its folder", () => {
     expect(safeSegment("../../social/graphics", "x")).toBe("social-graphics");
     expect(safeSegment("   ", "site")).toBe("site");
-    expect(listingUploadTarget("Kencho Group!", "Screenshot 2", "image/webp")).toEqual({
-      fileName: "kencho-group-website-screenshot-2.webp",
+    expect(listingUploadTarget("Kencho Group!", "Screenshot 2", "image/webp", "agency")).toEqual({
+      fileName: "kencho-group-agency-screenshot-2-shemoqmedi-space.webp",
       folder: "/listings/kencho-group",
       tags: "listing,kencho-group,image",
+    });
+    // No (or an unknown) category: left out of the name.
+    expect(listingUploadTarget("Kencho Group!", "cover", "image/webp", "../x").fileName).toBe(
+      "kencho-group-cover-shemoqmedi-space.webp",
+    );
+    // Juror photos from the admin Jury page.
+    expect(listingUploadTarget("jury-Nika Kvatsabaia", "avatar", "image/webp")).toEqual({
+      fileName: "nika-kvatsabaia-juror-shemoqmedi-space.webp",
+      folder: "/listings/jury-nika-kvatsabaia",
+      tags: "listing,jury-nika-kvatsabaia,image",
     });
     expect(() => listingUploadTarget("a", "b", "text/html")).toThrow();
   });

@@ -32,7 +32,7 @@ export function useMediaUpload() {
   const registerVideo = useMutation(api.media.registerVideo);
   return async (
     file: File,
-    seo: { site: string; label: string },
+    seo: { site: string; label: string; category?: string },
     onProgress?: (fraction: number) => void,
     quality: VideoQuality = "720p",
   ): Promise<Id<"media">> => {

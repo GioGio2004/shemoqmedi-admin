@@ -89,7 +89,8 @@ export function ListingCreateForm() {
     const known = uploaded.current.get(file);
     if (known) return known;
     // Folder + file names come from the site title (the slug is derived from it).
-    const id = await uploadFile(file, { site: title, label }, setProgress, videoQuality);
+    // The main category goes into the file name (<site>-<category>-<label>-shemoqmedi-space).
+    const id = await uploadFile(file, { site: title, label, category: categories[0] }, setProgress, videoQuality);
     uploaded.current.set(file, id);
     return id;
   }
