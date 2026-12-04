@@ -8,7 +8,8 @@
 //   → /listings/jury-nika-kvatsabaia/nika-kvatsabaia-juror-shemoqmedi-space_ou_NYGlok.webp
 //
 // Covers a listing's cover and gallery screenshots, the originals behind its
-// Cover-tool mockups, and juror photos. Files nothing points at, videos (R2),
+// Cover-tool mockups, juror photos, and the public copies of creator and juror
+// sign-in photos (/portraits/, users.publicPhoto). Files nothing points at, videos (R2),
 // post graphics (/social/) and guide images are left alone. The folder and
 // ImageKit's unique suffix stay; only the name changes, so the file id stays
 // too. The media row's url and filePath follow, and so do Studio posts that
@@ -27,6 +28,7 @@ import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { portraitBase } from "./portraits";
 import {
   hasImageBrand,
   jurorImageBase,
@@ -45,7 +47,14 @@ const planItem = v.object({
 
 const skippedItem = v.object({ filePath: v.string(), reason: v.string() });
 
-const planResult = v.object({ items: v.array(planItem), skipped: v.array(skippedItem), alreadyNamed: v.number() });
+const portraitItem = v.object({ userId: v.id("users"), url: v.string(), newName: v.string() });
+
+const planResult = v.object({
+  items: v.array(planItem),
+  portraits: v.array(portraitItem),
+  skipped: v.array(skippedItem),
+  alreadyNamed: v.number(),
+});
 
 /** Old name → new name for every image that needs one. Reads only. */
 export const plan = internalQuery({
@@ -109,7 +118,19 @@ export const plan = internalQuery({
       seen.add(key);
       return true;
     });
-    return { items: unique, skipped, alreadyNamed };
+    // Public photo copies made before the names existed ("portrait_<suffix>.jpg").
+    const portraits: (typeof portraitItem.type)[] = [];
+    for await (const u of ctx.db.query("users")) {
+      if (!u.publicPhoto) continue;
+      const fileName = u.publicPhoto.url.slice(u.publicPhoto.url.lastIndexOf("/") + 1).split("?")[0];
+      if (hasImageBrand(fileName)) {
+        alreadyNamed += 1;
+        continue;
+      }
+      const { suffix, ext } = splitFileName(fileName);
+      portraits.push({ userId: u._id, url: u.publicPhoto.url, newName: `${await portraitBase(ctx, u._id)}${suffix}${ext}` });
+    }
+    return { items: unique, portraits, skipped, alreadyNamed };
   },
 });
 
@@ -139,6 +160,19 @@ export const applyRename = internalMutation({
       posts += 1;
     }
     return { oldUrl, newUrl, posts };
+  },
+});
+
+/** Points a user's public photo copy at its renamed file. */
+export const applyPortraitRename = internalMutation({
+  args: { userId: v.id("users"), oldUrl: v.string(), newName: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, oldUrl, newName }) => {
+    const user = await ctx.db.get(userId);
+    if (!user?.publicPhoto || user.publicPhoto.url !== oldUrl) throw new Error(`user ${userId}: photo copy changed since the plan`);
+    const url = `${oldUrl.slice(0, oldUrl.lastIndexOf("/") + 1)}${newName}`;
+    await ctx.db.patch(userId, { publicPhoto: { ...user.publicPhoto, url } });
+    return null;
   },
 });
 
@@ -173,9 +207,14 @@ export const run = internalAction({
   args: { dryRun: v.boolean(), limit: v.optional(v.number()) },
   returns: runResult,
   handler: async (ctx, { dryRun, limit = 50 }): Promise<typeof runResult.type> => {
-    const { items, skipped, alreadyNamed }: typeof planResult.type = await ctx.runQuery(internal.renameImages.plan, {});
-    const planned = items.map((it) => ({ from: it.filePath, to: it.newName, owner: it.owner }));
-    const out: typeof runResult.type = { dryRun, toRename: items.length, alreadyNamed, renamed: [], planned, skipped, failed: [] };
+    const { items, portraits, skipped, alreadyNamed }: typeof planResult.type = await ctx.runQuery(internal.renameImages.plan, {});
+    const endpoint = (process.env.IMAGEKIT_URL_ENDPOINT ?? "").trim().replace(/\/+$/, "");
+    const portraitPath = (url: string) => (endpoint && url.startsWith(`${endpoint}/`) ? url.slice(endpoint.length) : null);
+    const planned = [
+      ...items.map((it) => ({ from: it.filePath, to: it.newName, owner: it.owner })),
+      ...portraits.map((p) => ({ from: portraitPath(p.url) ?? p.url, to: p.newName, owner: "photo copy" })),
+    ];
+    const out: typeof runResult.type = { dryRun, toRename: planned.length, alreadyNamed, renamed: [], planned, skipped, failed: [] };
     if (dryRun) return out;
     out.planned = [];
     for (const it of items.slice(0, Math.max(0, Math.floor(limit)))) {
@@ -191,6 +230,21 @@ export const run = internalAction({
         newName: it.newName,
       });
       out.renamed.push({ from: it.filePath, to: it.newName, posts: done.posts });
+    }
+    for (const p of portraits.slice(0, Math.max(0, Math.floor(limit) - out.renamed.length - out.failed.length))) {
+      const filePath = portraitPath(p.url);
+      if (!filePath) {
+        out.failed.push({ filePath: p.url, error: "not on this deployment's IMAGEKIT_URL_ENDPOINT" });
+        continue;
+      }
+      try {
+        await renameOnImageKit(filePath, p.newName);
+      } catch (error) {
+        out.failed.push({ filePath, error: String(error instanceof Error ? error.message : error) });
+        continue;
+      }
+      await ctx.runMutation(internal.renameImages.applyPortraitRename, { userId: p.userId, oldUrl: p.url, newName: p.newName });
+      out.renamed.push({ from: filePath, to: p.newName, posts: 0 });
     }
     return out;
   },

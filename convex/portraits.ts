@@ -15,7 +15,7 @@
 // before: publicPhotoOf never shows an old face.
 
 import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { uploadToImageKitFromServer } from "./lib/imagekitServer";
@@ -107,21 +107,23 @@ export const copy = internalAction({
  * The copy's file name (lib/imageNames.ts): "<juror slug>-juror-shemoqmedi-space"
  * for jurors, else "<creator slug>-creator-shemoqmedi-space".
  */
+export async function portraitBase(ctx: QueryCtx, userId: Id<"users">) {
+  const juror = await ctx.db
+    .query("jurors")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .first();
+  if (juror) return jurorImageBase(juror.slug);
+  const creator = await ctx.db
+    .query("creators")
+    .withIndex("by_claimedBy", (q) => q.eq("claimedBy", userId))
+    .first();
+  return creatorImageBase(creator?.slug ?? "portrait");
+}
+
 export const nameFor = internalQuery({
   args: { userId: v.id("users") },
   returns: v.string(),
-  handler: async (ctx, { userId }) => {
-    const juror = await ctx.db
-      .query("jurors")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .first();
-    if (juror) return jurorImageBase(juror.slug);
-    const creator = await ctx.db
-      .query("creators")
-      .withIndex("by_claimedBy", (q) => q.eq("claimedBy", userId))
-      .first();
-    return creatorImageBase(creator?.slug ?? "portrait");
-  },
+  handler: async (ctx, { userId }) => await portraitBase(ctx, userId),
 });
 
 /** Records a finished copy, unless the photo changed meanwhile; replaces (and deletes) the old copy. */

@@ -13,6 +13,7 @@ const modules = import.meta.glob("../convex/**/*.{ts,js}");
 const IK = "https://ik.imagekit.io/shemoqmedi";
 
 afterEach(() => vi.unstubAllGlobals());
+process.env.IMAGEKIT_URL_ENDPOINT = IK;
 
 describe("old names", () => {
   it("splits ImageKit's suffix and reads the old role", () => {
@@ -66,6 +67,19 @@ async function setup() {
   });
   await t.run(async (ctx) => {
     await ctx.db.patch(listingId as Id<"listings">, { galleryIds: [shot] });
+    // A public photo copy made before the names existed (convex/portraits.ts).
+    const userId = await ctx.db.insert("users", {
+      externalId: "u1",
+      name: "Nebski",
+      email: "n@example.com",
+      profilePicture: "https://img.clerk.com/a",
+      hasImage: true,
+      publicPhoto: { source: "https://img.clerk.com/a", url: `${IK}/portraits/portrait_AbCdEfGhIj.jpg`, fileId: "p1" },
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const listing = await ctx.db.get(listingId as Id<"listings">);
+    await ctx.db.patch(listing!.creatorId!, { slug: "nebski", claimedBy: userId, isClaimed: true });
     await ctx.db.insert("jurors", { name: "Nika Kvatsabaia", slug: "nika-kvatsabaia", avatarId: avatar, title: "Designer", active: true, joinedAt: 0, updatedAt: 0 } as never);
     await ctx.db.insert("socialPosts", {
       status: "waiting",
@@ -94,6 +108,7 @@ describe("renameImages", () => {
         "nebski-dev-portfolio-screenshot-2-shemoqmedi-space_f_kdFOke5.webp",
       "/listings/jury-nika-kvatsabaia/jury-nika-kvatsabaia-website-avatar_ou_NYGlok.webp":
         "nika-kvatsabaia-juror-shemoqmedi-space_ou_NYGlok.webp",
+      "/portraits/portrait_AbCdEfGhIj.jpg": "nebski-creator-shemoqmedi-space_AbCdEfGhIj.jpg",
     });
     expect((await t.run((ctx) => ctx.db.get(cover)))!.url).toContain("website-cover-mockup");
   });
@@ -108,8 +123,11 @@ describe("renameImages", () => {
     });
     const res = await t.action(internal.renameImages.run, { dryRun: false });
     expect(res.failed).toEqual([]);
-    expect(res.renamed).toHaveLength(4);
-    expect(calls).toHaveLength(4);
+    expect(res.renamed).toHaveLength(5);
+    expect(calls).toHaveLength(5);
+    expect(calls).toContainEqual({ filePath: "/portraits/portrait_AbCdEfGhIj.jpg", newFileName: "nebski-creator-shemoqmedi-space_AbCdEfGhIj.jpg", purgeCache: false });
+    const user = (await t.run((ctx) => ctx.db.query("users").first()))!;
+    expect(user.publicPhoto!.url).toBe(`${IK}/portraits/nebski-creator-shemoqmedi-space_AbCdEfGhIj.jpg`);
 
     const row = (await t.run((ctx) => ctx.db.get(cover)))!;
     expect(row.filePath).toBe("/listings/nebski-dev/nebski-dev-portfolio-cover-mockup-shemoqmedi-space_AbCdEfGhI.webp");
@@ -120,7 +138,7 @@ describe("renameImages", () => {
 
     const again = await t.action(internal.renameImages.run, { dryRun: true });
     expect(again.toRename).toBe(0);
-    expect(again.alreadyNamed).toBe(5);
+    expect(again.alreadyNamed).toBe(6);
   });
 
   it("leaves a file alone when ImageKit refuses the rename", async () => {
