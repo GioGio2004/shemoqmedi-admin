@@ -36,4 +36,8 @@ crons.daily("social: waiting nudge", { hourUTC: 5, minuteUTC: 0 }, internal.soci
 // token when it is due, email the admins before the LinkedIn token expires.
 crons.daily("social: channels", { hourUTC: 4, minuteUTC: 30 }, internal.channels.daily, {});
 
+// Public copies of creator and juror photos (portraits.ts): picks up new
+// claims and anything a webhook missed. Clerk URLs show until then.
+crons.interval("portraits: public copies", { hours: 1 }, internal.portraits.syncAll, {});
+
 export default crons;

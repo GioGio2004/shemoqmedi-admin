@@ -4,6 +4,7 @@
 // in their own bio, location, website, links and public email from their
 // account (mine / updateMine); admins can edit everything (admin.updateCreator).
 // The photo is the owner's sign-in photo, like jurors': no upload to moderate.
+// Public pages get our ImageKit copy of it (convex/portraits.ts).
 
 import { v } from "convex/values";
 import { mutation, query, type QueryCtx } from "./_generated/server";
@@ -16,6 +17,7 @@ import { requireUser } from "./authHelpers";
 import { publicAward, toPublicAward } from "./awards";
 import { creatorPath, scheduleIndexNow } from "./seo";
 import { jurorOf, jurorPhoto } from "./jury";
+import { publicPhotoOf } from "./portraits";
 
 /** Most a bio may hold; paragraphs are kept. */
 export const CREATOR_BIO_MAX = 800;
@@ -52,7 +54,7 @@ async function pictureOf(ctx: QueryCtx, creator: Doc<"creators">) {
   const user = await ctx.db.get(creator.claimedBy);
   const choice = user?.avatar;
   if (choice && choice !== "photo") return { photoUrl: null, avatar: choice };
-  const photo = user?.profilePicture && user.hasImage !== false ? user.profilePicture : null;
+  const photo = user?.profilePicture && user.hasImage !== false ? publicPhotoOf(user) : null;
   if (photo || !user) return { photoUrl: photo, avatar: null };
   const juror = await jurorOf(ctx, user._id);
   return { photoUrl: juror ? await jurorPhoto(ctx, juror) : null, avatar: null };

@@ -34,6 +34,7 @@ import {
   slugify,
 } from "./lib/listingHelpers";
 import { listingPaths, scheduleIndexNow } from "./seo";
+import { publicPhotoOf } from "./portraits";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -75,7 +76,8 @@ export async function jurorPhoto(ctx: QueryCtx, juror: Doc<"jurors">) {
     if (preset) return preset;
   }
   const user = juror.userId ? await ctx.db.get(juror.userId) : null;
-  return user?.hasImage && user.profilePicture ? user.profilePicture : null;
+  // Our ImageKit copy of it when there is one: Clerk's host blocks crawlers (convex/portraits.ts).
+  return user?.hasImage && user.profilePicture ? publicPhotoOf(user) : null;
 }
 
 export async function jurorOf(ctx: QueryCtx, userId: Id<"users">) {

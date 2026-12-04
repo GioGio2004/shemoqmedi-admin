@@ -68,6 +68,7 @@ import type * as media from "../media.js";
 import type * as migrations from "../migrations.js";
 import type * as notify from "../notify.js";
 import type * as pendingActions from "../pendingActions.js";
+import type * as portraits from "../portraits.js";
 import type * as publish from "../publish.js";
 import type * as push from "../push.js";
 import type * as pushSend from "../pushSend.js";
@@ -153,6 +154,7 @@ declare const fullApi: ApiFromModules<{
   migrations: typeof migrations;
   notify: typeof notify;
   pendingActions: typeof pendingActions;
+  portraits: typeof portraits;
   publish: typeof publish;
   push: typeof push;
   pushSend: typeof pushSend;

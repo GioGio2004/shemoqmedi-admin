@@ -1,4 +1,5 @@
 import type { MutationCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { addPillars, readPillars, type Pillars } from "./scoring";
 import { deleteListing, isPublicStatus, ownerCanDelete, scoreFields } from "./listingHelpers";
@@ -129,6 +130,8 @@ export async function deleteAccountData(ctx: MutationCtx, user: Doc<"users">) {
     if (row) await ctx.db.delete(row._id);
   }
 
+  // The public copy of their photo (convex/portraits.ts).
+  if (user.publicPhoto) await ctx.scheduler.runAfter(0, internal.media.deleteRemote, { fileIds: [user.publicPhoto.fileId] });
   await ctx.db.delete(user._id);
   if (reindex.length) await scheduleIndexNow(ctx, [...new Set(reindex)]);
   return counts;

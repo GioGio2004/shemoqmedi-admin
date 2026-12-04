@@ -1,5 +1,6 @@
 import { hasJuryEvaluations } from "./jury";
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { deleteMedia, mediaRow, mediaUrl, mockupInfo, vMediaId, type MediaId } from "./lib/media";
 import { vMockup } from "./lib/mockup";
 import { mutation, query, type QueryCtx } from "./_generated/server";
@@ -55,7 +56,10 @@ const MAX_PUBLIC = 200;
 // Public (no sign-in): in_voting, awarded and archived listings
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Every public listing, newest first. The site filters this list itself. */
+/**
+ * The newest 200 public listings, newest first. Kept for storefront builds
+ * older than listPublicPage; the site now reads every listing through that.
+ */
 export const listPublic = query({
   args: {},
   returns: v.array(publicListing),
@@ -73,6 +77,31 @@ export const listPublic = query({
     rows.sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
     const out = await Promise.all(rows.slice(0, MAX_PUBLIC).map((row) => toPublic(ctx, row)));
     return out.filter((row) => row !== null);
+  },
+});
+
+/**
+ * One page of the public listings in one status, newest first (SEO audit,
+ * 4 Dec 2026: listPublic stops at 200, so older sites lost their screenshots
+ * in the image sitemap and their links in the directory). The site walks
+ * every page of every public status (lib/listings.ts getPublicListings).
+ */
+export const listPublicPage = query({
+  args: {
+    status: v.union(v.literal("in_voting"), v.literal("awarded"), v.literal("archived")),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(publicListing),
+  handler: async (ctx, { status, paginationOpts }) => {
+    // Each row reads its media too: keep pages small enough for one query.
+    const numItems = Math.min(Math.max(1, Math.floor(paginationOpts.numItems)), 100);
+    const result = await ctx.db
+      .query("listings")
+      .withIndex("by_status_published", (q) => q.eq("status", status))
+      .order("desc")
+      .paginate({ ...paginationOpts, numItems });
+    const page = await Promise.all(result.page.map((row) => toPublic(ctx, row)));
+    return { ...result, page: page.filter((row) => row !== null) };
   },
 });
 

@@ -363,6 +363,13 @@ export default defineSchema({
     // Clerk's has_image: false while profilePicture is Clerk's generated
     // default avatar. Jurors without a real photo get a grey placeholder.
     hasImage: v.optional(v.boolean()),
+    // A copy of profilePicture on our ImageKit (/portraits/) for public pages:
+    // Clerk's image host blocks crawlers (robots Disallow + X-Robots-Tag
+    // noindex), so creator and juror portraits served from there can never
+    // show in image search. `source` is the Clerk URL it was copied from; a
+    // copy whose source no longer matches profilePicture is stale and unused
+    // (convex/portraits.ts).
+    publicPhoto: v.optional(v.object({ source: v.string(), url: v.string(), fileId: v.string() })),
     // The picture the site shows for them (creator cards, profile, account),
     // chosen by them (users.setMyAvatar): "01"…"24" = that Shemoqmedi avatar,
     // instead of their photo. "photo" or unset = their own photo when they have

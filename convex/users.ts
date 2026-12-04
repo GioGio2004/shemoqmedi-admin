@@ -3,6 +3,7 @@ import { action, internalMutation, internalQuery, mutation, query, type QueryCtx
 import { internal } from "./_generated/api";
 import { requireAdmin, requireUser } from "./authHelpers";
 import { deleteAccountData } from "./lib/accountDeletion";
+import { syncPortrait } from "./portraits";
 
 const userDoc = v.object({
   _id: v.id("users"),
@@ -12,6 +13,7 @@ const userDoc = v.object({
   email: v.string(),
   profilePicture: v.optional(v.string()),
   hasImage: v.optional(v.boolean()),
+  publicPhoto: v.optional(v.object({ source: v.string(), url: v.string(), fileId: v.string() })),
   avatar: v.optional(v.string()),
   role: v.optional(v.union(v.literal("admin"), v.literal("super_admin"))),
   createdAt: v.number(),
@@ -86,6 +88,9 @@ export const upsertFromClerk = internalMutation({
       // `role` is intentionally not part of `fields`: it is managed here,
       // never by Clerk data.
       await ctx.db.patch(existing._id, fields);
+      // A new or removed photo: refresh the public copy (convex/portraits.ts).
+      const updated = await ctx.db.get(existing._id);
+      if (updated) await syncPortrait(ctx, updated);
     } else {
       await ctx.db.insert("users", { ...fields, createdAt: Date.now() });
     }
