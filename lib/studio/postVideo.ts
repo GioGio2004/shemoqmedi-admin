@@ -12,7 +12,8 @@
 // file is registered with media.registerSocialVideo, which returns its
 // public URL for the post.
 
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny";
+import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality } from "mediabunny";
+import { h264Encoders } from "@/lib/h264Encoders";
 import { UploadError } from "@/lib/imagekitUpload";
 
 /** Keep equal to SOCIAL_VIDEO_MAX_BYTES in convex/lib/mediaEntry.ts (also exported from convex/media.ts). */
@@ -72,7 +73,9 @@ export async function preparePostVideo(file: File, onProgress?: (fraction: numbe
         ? `That video is ${mb(file.size)}; a post takes 100 MB at most, and this browser can't make it smaller. Export a shorter or smaller MP4.`
         : "This browser can't convert that video. Export it as an MP4 (H.264) of 100 MB or less, or use a recent Chrome, Edge or Safari.",
     );
-    if (typeof VideoEncoder === "undefined" || !(await canEncodeVideo("avc", { width, height, quality }))) throw cannot;
+    // The software encoder first: Chrome's hardware one flashes blocks on pale backgrounds (lib/h264Encoders.ts).
+    const encoders = await h264Encoders(width, height, quality);
+    if (!encoders.length) throw cannot;
 
     let fps = 0;
     try {
@@ -80,24 +83,29 @@ export async function preparePostVideo(file: File, onProgress?: (fraction: numbe
     } catch {
       // unknown: keep the source frame rate
     }
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-    const conversion = await Conversion.init({
-      input,
-      output,
-      tracks: "primary",
-      video: { codec: "avc", width, height, fit: "fill", quality, ...(fps > MAX_FPS + 1 ? { frameRate: MAX_FPS } : {}), forceTranscode: true },
-      audio: { codec: "aac", quality: new Quality({ bitrate: 160_000 }) },
-      tags: {},
-      showWarnings: false,
-    });
-    if (!conversion.isValid) throw cannot;
-    if (onProgress) conversion.onProgress = (p) => onProgress(p);
-    try {
-      await conversion.execute();
-    } catch {
-      throw cannot;
+    // Each encoder in turn: one that fails to start or stops halfway hands over to the next.
+    let buffer: ArrayBuffer | null = null;
+    for (const hardwareAcceleration of encoders) {
+      const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+      try {
+        const conversion = await Conversion.init({
+          input,
+          output,
+          tracks: "primary",
+          video: { codec: "avc", width, height, fit: "fill", quality, hardwareAcceleration, ...(fps > MAX_FPS + 1 ? { frameRate: MAX_FPS } : {}), forceTranscode: true },
+          audio: { codec: "aac", quality: new Quality({ bitrate: 160_000 }) },
+          tags: {},
+          showWarnings: false,
+        });
+        if (!conversion.isValid) continue;
+        if (onProgress) conversion.onProgress = (p) => onProgress(p);
+        await conversion.execute();
+        buffer = output.target.buffer;
+        if (buffer) break;
+      } catch {
+        // the next encoder, if any
+      }
     }
-    const buffer = output.target.buffer;
     if (!buffer) throw cannot;
     const blob = new Blob([buffer], { type: "video/mp4" });
     if (blob.size > POST_VIDEO_MAX_BYTES) throw new UploadError(`That video is still ${mb(blob.size)} after converting; a post takes 100 MB at most. Trim it and try again.`);

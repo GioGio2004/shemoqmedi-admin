@@ -5,7 +5,8 @@
 // mediabunny and WebCodecs. Nothing leaves the computer until the finished
 // file is uploaded; the scenes never do.
 
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeVideo } from "mediabunny";
+import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample } from "mediabunny";
+import { h264Encoders } from "@/lib/h264Encoders";
 import { createMockupRenderer, drawMockup, type MockupLayers, type MockupView } from "./compose";
 
 /** Longest video that can be put in a scene here (the browser holds the result in memory). */
@@ -77,9 +78,9 @@ export async function renderSceneVideo(o: SceneVideoOptions): Promise<SceneVideo
     const { width, height } = size;
     const bitrate = bitrateFor(duration, o.maxBytes, o.maxBitrate ?? 8_000_000, o.keepAudio);
     const quality = new Quality({ bitrate, bitrateMode: "variable" });
-    if (typeof VideoEncoder === "undefined" || !(await canEncodeVideo("avc", { width, height, quality }))) {
-      throw new Error("This browser can't make videos. Use a recent Chrome or Edge on a computer.");
-    }
+    // The software encoder first: Chrome's hardware one flashes blocks on pale backgrounds (lib/h264Encoders.ts).
+    const encoders = await h264Encoders(width, height, quality);
+    if (!encoders.length) throw new Error("This browser can't make videos. Use a recent Chrome or Edge on a computer.");
 
     let fps = 0;
     try {
@@ -120,29 +121,41 @@ export async function renderSceneVideo(o: SceneVideoOptions): Promise<SceneVideo
       return new VideoSample(out, { timestamp: sample.timestamp, duration: sample.duration });
     };
 
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-    const conversion = await Conversion.init({
-      input,
-      output,
-      tracks: "primary",
-      video: {
-        codec: "avc",
-        quality,
-        process,
-        processedWidth: width,
-        processedHeight: height,
-        forceTranscode: true,
-        ...(fps > MAX_FPS + 1 ? { frameRate: MAX_FPS } : {}),
-      },
-      audio: o.keepAudio ? { codec: "aac", quality: new Quality({ bitrate: 160_000 }) } : { discard: true },
-      tags: {},
-      showWarnings: false,
-    });
-    if (!conversion.isValid) throw new Error("This browser can't make this video. Export it as an MP4 (H.264) and try again.");
-    if (o.onProgress) conversion.onProgress = (p) => o.onProgress?.(p);
-    await conversion.execute();
-    const buffer = output.target.buffer;
-    if (!buffer) throw new Error("The video could not be finished. Try again.");
+    // Each encoder in turn: one that fails to start or stops halfway hands over to the next.
+    let buffer: ArrayBuffer | null = null;
+    let failure: unknown = null;
+    for (const hardwareAcceleration of encoders) {
+      first = true;
+      const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+      try {
+        const conversion = await Conversion.init({
+          input,
+          output,
+          tracks: "primary",
+          video: {
+            codec: "avc",
+            quality,
+            hardwareAcceleration,
+            process,
+            processedWidth: width,
+            processedHeight: height,
+            forceTranscode: true,
+            ...(fps > MAX_FPS + 1 ? { frameRate: MAX_FPS } : {}),
+          },
+          audio: o.keepAudio ? { codec: "aac", quality: new Quality({ bitrate: 160_000 }) } : { discard: true },
+          tags: {},
+          showWarnings: false,
+        });
+        if (!conversion.isValid) throw new Error("This browser can't make this video. Export it as an MP4 (H.264) and try again.");
+        if (o.onProgress) conversion.onProgress = (p) => o.onProgress?.(p);
+        await conversion.execute();
+        buffer = output.target.buffer;
+        if (buffer) break;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (!buffer) throw failure instanceof Error ? failure : new Error("The video could not be finished. Try again.");
     const blob = new Blob([buffer], { type: "video/mp4" });
     if (blob.size > o.maxBytes) {
       throw new Error(`The finished video is ${Math.round(blob.size / 1024 / 1024)} MB, over the ${Math.round(o.maxBytes / 1024 / 1024)} MB limit. Trim the video and try again.`);
