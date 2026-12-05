@@ -50,9 +50,9 @@ let memoryQuality: VideoQuality | null = null; // when storage is blocked
 
 function readQuality(): VideoQuality {
   try {
-    return window.localStorage.getItem(QUALITY_KEY) === "1080p" ? "1080p" : "720p";
+    return window.localStorage.getItem(QUALITY_KEY) === "720p" ? "720p" : "1080p";
   } catch {
-    return memoryQuality ?? "720p";
+    return memoryQuality ?? "1080p";
   }
 }
 
@@ -73,9 +73,9 @@ function subscribeQuality(fn: () => void) {
   };
 }
 
-/** The admin's preview-video quality, remembered on this device (720p until changed). */
+/** The admin's preview-video quality, remembered on this device (1080p until changed). */
 export function useVideoQuality() {
-  const quality = useSyncExternalStore(subscribeQuality, readQuality, () => "720p" as VideoQuality);
+  const quality = useSyncExternalStore(subscribeQuality, readQuality, () => "1080p" as VideoQuality);
   return [quality, writeQuality] as const;
 }
 
@@ -107,7 +107,7 @@ export function VideoQualityPicker({
         ))}
       </div>
       <span className="text-xs text-black/55">
-        {value === "1080p" ? "Sharper. About 0.5 MB a second, up to 40 MB." : "About 0.25 MB a second, up to 15 MB."}
+        {value === "1080p" ? "Sharp. Up to 1 MB a second, 60 MB at most." : "Smaller. Up to 0.4 MB a second, 30 MB at most."}
       </span>
     </div>
   );
@@ -121,7 +121,7 @@ export function checkFile(file: File, kind: UploadKind, label: string): string |
     if (file.size > MAX_IMAGE_INPUT_BYTES) return `${label} must be 20 MB or less.`;
   } else {
     if (!VIDEO_TYPES.includes(file.type)) return `${label} must be an MP4, WebM or MOV video.`;
-    // Compressed before upload; length and the 15 MB stored limit are checked then.
+    // Compressed before upload; length and the stored size limit are checked then.
     if (file.size > LIMITS.videoInputBytes) return `${label} must be 500 MB or less.`;
   }
   return null;

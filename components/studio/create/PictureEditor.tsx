@@ -1,6 +1,9 @@
 "use client";
 
-import { useId, useMemo, useState, type CSSProperties } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useAction, useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { showError } from "@/components/admin/Alerts";
 import {
   MockupPreview,
   SceneControls,
@@ -15,7 +18,11 @@ import {
 import type { MockupView } from "@/lib/mockup/compose";
 import { placeholderShot, type LoadedMockup } from "@/lib/mockup/library";
 import { BADGE_TIERS, anyBadgeRef, badgeDay, badgeTier, badgeValueFor, parseAnyBadge, validBadgeValue, type AnyBadge, type BadgeTier, type BadgeValueKind } from "@/lib/studio/badges";
+import { FRAME_SCALE_MAX, FRAME_SCALE_MIN, FRAME_SCALE_START } from "@/lib/mockup/framed";
 import { BADGE_SIZE_MAX, SHAPES, badgeBox, badgeSizeMin, badgeUrl, defaultBadge, frameScene, type MockupBadge, type MockupFormat } from "@/lib/studio/postImage";
+import { LibrarySheet } from "../library/LibrarySheet";
+import { ikUrl } from "../media";
+import { uploadDeviceImage } from "../queue/upload";
 import { Segmented, Switch } from "../ui";
 
 // One post picture or video in the making: a screenshot (or a video, playing
@@ -30,8 +37,14 @@ import { Segmented, Switch } from "../ui";
 // folder: Chrome or Edge on a computer. A phone still gets the picture as it
 // is and the badge.
 
-/** How one picture looks: in a scene (or as it is, null), with a badge (or none). */
-export type Look = { scene: MockupSettings | null; badge: MockupBadge | null };
+/**
+ * How one picture looks: in a scene (or as it is, null), with a badge (or
+ * none). `frame`, without a scene: the picture or video set whole in the
+ * middle of a background picture (its URL), in the post's shape, at `scale`
+ * of it (lib/mockup/framed.ts). A scene's own background picture is
+ * scene.bgImage.
+ */
+export type Look = { scene: MockupSettings | null; badge: MockupBadge | null; frame?: { image: string; scale: number } | null };
 
 export const PLAIN_LOOK: Look = { scene: null, badge: null };
 
@@ -115,7 +128,8 @@ export function PicturePreview({
   const shotError = video ? moving.error : still.error;
   const placeholder = useMemo(() => (look.scene && !sourceUrl && scene ? placeholderShot(scene.recipe) : null), [look.scene, sourceUrl, scene]);
   const { layers, error: sceneError } = useLayers(scene);
-  const size = look.scene ? SHAPES[shape] : (plainSize ?? { width: 1600, height: 900 });
+  const frame = !look.scene && look.frame && plainUrl ? look.frame : null;
+  const size = look.scene || frame ? SHAPES[shape] : (plainSize ?? { width: 1600, height: 900 });
   const message = look.scene
     ? lib.folder !== "ready"
       ? "Connect the mockup folder to see this scene."
@@ -137,6 +151,7 @@ export function PicturePreview({
         originalIsVideo={video}
         message={message}
         size={{ width: size.width, height: size.height }}
+        frame={frame ? { url: ikUrl(frame.image, 1600), scale: frame.scale } : null}
       >
         {look.badge && (look.scene || plainUrl) && <BadgeOverlay badge={look.badge} width={size.width} height={size.height} />}
       </MockupPreview>
@@ -367,6 +382,10 @@ const STUDIO_UI: MockupUi = {
  * colours, app/studio/screens/create.css). "Original" keeps the image as it is.
  */
 export function SceneFields({ lib, look, shape, onLook }: { lib: MockupLibrary; look: Look; shape: MockupFormat; onLook: (next: Look) => void }) {
+  const uid = useId();
+  const frame = look.frame ?? null;
+  const scale = frame?.scale ?? FRAME_SCALE_START;
+  const fill = ((scale - FRAME_SCALE_MIN) / (FRAME_SCALE_MAX - FRAME_SCALE_MIN)) * 100;
   return (
     <div className="st-mock">
       <SceneControls
@@ -378,6 +397,129 @@ export function SceneFields({ lib, look, shape, onLook }: { lib: MockupLibrary; 
         allowOriginal
         zoomOut
         ui={STUDIO_UI}
+        backgroundExtra={
+          look.scene && (
+            <BackgroundPicture
+              value={look.scene.bgImage ?? null}
+              note="Covers the whole picture instead of the colour; the device's shadows fall on it."
+              onChange={(bgImage) => {
+                if (!look.scene) return;
+                const scene = { ...look.scene, bgImage: bgImage ?? undefined };
+                if (!bgImage) delete scene.bgImage;
+                onLook({ ...look, scene });
+              }}
+            />
+          )
+        }
+      />
+      {!look.scene && (
+        <section className="mk-sec st-stack" aria-labelledby={`${uid}-frame`}>
+          <h3 id={`${uid}-frame`} className="mk-title admin-eyebrow">
+            Background picture
+          </h3>
+          <BackgroundPicture
+            value={frame?.image ?? null}
+            note={`Sets this picture or video, whole, on a picture in the post's shape (${SHAPES[shape].ratio}).`}
+            onChange={(image) => onLook({ ...look, frame: image ? { image, scale } : null })}
+          />
+          {frame && (
+            <div className="st-pe-slider">
+              <div className="st-pe-slider-head">
+                <label htmlFor={`${uid}-scale`} className="st-pe-opt-label">
+                  Size on the picture
+                </label>
+                <span className="st-pe-slider-value" aria-hidden="true">
+                  {Math.round(scale * 100)}%
+                </span>
+              </div>
+              <input
+                id={`${uid}-scale`}
+                type="range"
+                className="st-pe-range"
+                min={FRAME_SCALE_MIN}
+                max={FRAME_SCALE_MAX}
+                step={0.01}
+                value={scale}
+                aria-valuetext={`${Math.round(scale * 100)}% of the picture`}
+                onChange={(e) => onLook({ ...look, frame: { ...frame, scale: Number(e.target.value) } })}
+                style={{ "--mk-fill": `${fill}%` } as CSSProperties}
+              />
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A background picture: one uploaded from this device or picked from the
+ * library. Its URL is what is kept; the picture is drawn into the finished
+ * picture or video when the post is saved.
+ */
+function BackgroundPicture({ value, note, onChange }: { value: string | null; note: string; onChange: (url: string | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [library, setLibrary] = useState(false);
+  const socialAuth = useAction(api.media.socialUploadAuth);
+  const registerSocial = useMutation(api.media.registerSocial);
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const p = await uploadDeviceImage(file, "background", socialAuth, (args) => registerSocial(args));
+      onChange(p.url);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="st-pe-bgpic">
+      <div className="st-pe-bgpic-row">
+        <span className="st-pe-bgpic-thumb" aria-hidden="true">
+          {value ? <img src={ikUrl(value, 160)} alt="" decoding="async" draggable={false} /> : null}
+        </span>
+        <div className="st-pe-bgpic-acts">
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              upload(f).finally(() => {
+                if (input.current) input.current.value = "";
+              });
+            }}
+          />
+          <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => input.current?.click()} disabled={busy}>
+            {busy ? "Uploading…" : "Upload"}
+          </button>
+          <button type="button" className="st-btn st-btn-ghost st-btn-sm" onClick={() => setLibrary(true)} disabled={busy} aria-haspopup="dialog">
+            From library
+          </button>
+          {value && (
+            <button type="button" className="st-btn st-btn-quiet st-btn-sm" onClick={() => onChange(null)} disabled={busy}>
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="st-note">{value ? note : "No picture: pick one to use as the background."}</p>
+      <LibrarySheet
+        open={library}
+        onClose={() => setLibrary(false)}
+        title="Background picture"
+        max={1}
+        kinds={["image"]}
+        onAdd={(picked) => {
+          if (picked[0]) onChange(picked[0].url);
+          setLibrary(false);
+        }}
       />
     </div>
   );

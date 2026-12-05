@@ -304,7 +304,7 @@ export function VideoMockupStudio({
         height: VIDEO_H,
         keepAudio: false,
         maxBytes: LIMITS.videoBytesAdmin,
-        maxBitrate: 5_000_000,
+        maxBitrate: 8_000_000,
         maxSeconds: LIMITS.videoSeconds,
         onProgress: setProgress,
       });

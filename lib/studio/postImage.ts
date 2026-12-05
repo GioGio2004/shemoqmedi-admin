@@ -11,6 +11,7 @@
 import type { MockupBadge, MockupFormat } from "@/convex/lib/mockup";
 import { parseAnyBadge } from "./badges";
 import { ZOOM_MAX, ZOOM_OUT_MIN, createMockupRenderer, drawMockup, type MockupLayers, type MockupView } from "@/lib/mockup/compose";
+import { drawFramed } from "@/lib/mockup/framed";
 import { STOREFRONT_URL } from "@/lib/storefront";
 
 export type { MockupBadge, MockupFormat };
@@ -139,13 +140,17 @@ export async function drawBadge(g: CanvasRenderingContext2D | OffscreenCanvasRen
   g.drawImage(art, box.x, box.y, box.w, box.h);
 }
 
-/** A screenshot in a scene, in a shape, with the badge when there is one: the finished JPEG. */
+/**
+ * A screenshot in a scene, in a shape, with the badge when there is one: the
+ * finished JPEG. `backdrop`: the picture view.bgImage names, decoded.
+ */
 export async function renderScenePicture(
   layers: MockupLayers,
   shot: TexImageSource,
   view: MockupView,
   format: MockupFormat,
   badge: MockupBadge | null,
+  backdrop: ImageBitmap | null = null,
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const { width, height } = SHAPES[format];
   const gl = document.createElement("canvas");
@@ -153,6 +158,7 @@ export async function renderScenePicture(
   try {
     renderer.setScene(layers);
     renderer.setShot(shot);
+    renderer.setBackdrop(view.bgImage ? backdrop : null);
     const out = document.createElement("canvas");
     out.width = width;
     out.height = height;
@@ -185,6 +191,29 @@ export async function renderBadgedPicture(image: ImageBitmap, badge: MockupBadge
   g.imageSmoothingQuality = "high";
   g.drawImage(image, 0, 0, width, height);
   await drawBadge(g, width, height, badge);
+  return { blob: await toJpeg(out), width, height };
+}
+
+/**
+ * A picture without a scene, set whole in the middle of a background picture
+ * in a shape (lib/mockup/framed.ts), with the badge when there is one: the
+ * finished JPEG.
+ */
+export async function renderFramedPicture(
+  image: ImageBitmap,
+  backdrop: ImageBitmap,
+  scale: number,
+  format: MockupFormat,
+  badge: MockupBadge | null,
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const { width, height } = SHAPES[format];
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const g = out.getContext("2d");
+  if (!g) throw new Error("This browser can't finish the picture.");
+  drawFramed(g, width, height, backdrop, image, scale);
+  if (badge) await drawBadge(g, width, height, badge);
   return { blob: await toJpeg(out), width, height };
 }
 

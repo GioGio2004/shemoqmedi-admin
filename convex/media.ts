@@ -49,7 +49,7 @@ function authHeader() {
 }
 
 
-/** The largest preview video a user may store: 1080p (40 MB) for admins, 720p (15 MB) for everyone else. */
+/** The largest preview video a user may store: 1080p (60 MB) for admins, 720p (30 MB) for everyone else. */
 function videoCapFor(user: Pick<Doc<"users">, "role">) {
   return user.role === "admin" || user.role === "super_admin" ? LIMITS.videoBytesAdmin : LIMITS.videoBytes;
 }

@@ -194,6 +194,7 @@ export function MockupPreview({
   message,
   size,
   children,
+  frame = null,
 }: {
   layers: MockupLayers | null;
   /** The screenshot, or a placeholder canvas when a scene is previewed without one. */
@@ -208,10 +209,14 @@ export function MockupPreview({
   size?: { width: number; height: number };
   /** Drawn over the picture, in the same box (the Studio's award badge). */
   children?: React.ReactNode;
+  /** The original set whole in the middle of a background picture, at `scale` of the frame (lib/mockup/framed.ts). */
+  frame?: { url: string; scale: number } | null;
 }) {
   const width = size?.width ?? PREVIEW_W;
   const height = size?.height ?? PREVIEW_H;
   const renderer = useRef<MockupRenderer | null>(null);
+  // The scene's background picture, when one is picked (drawn once it is loaded).
+  const backdrop = useShot(view?.bgImage ?? null).shot;
   const [drawn, setDrawn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -236,6 +241,7 @@ export function MockupPreview({
       try {
         r.setShot(shot, { keepFill });
         r.setScene(layers);
+        r.setBackdrop(view.bgImage ? backdrop : null);
         r.render(width, height, view);
         setDrawn(true);
         return true;
@@ -262,7 +268,7 @@ export function MockupPreview({
     }
     const frame = requestAnimationFrame(() => draw(false));
     return () => cancelAnimationFrame(frame);
-  }, [layers, shot, view, width, height]);
+  }, [layers, shot, view, width, height, backdrop]);
 
   const showCanvas = !originalUrl && drawn && !!layers && !!shot && !!view;
   return (
@@ -276,7 +282,21 @@ export function MockupPreview({
           style={{ opacity: showCanvas ? 1 : 0 }}
           aria-label="Mockup preview"
         />
+        {originalUrl && frame && (
+          <div className="absolute inset-0 overflow-hidden bg-white">
+            <img src={frame.url} alt="" className="absolute inset-0 size-full object-cover" />
+            {/* Whole, in the middle, inside `scale` of the frame: containBox in lib/mockup/framed.ts. */}
+            <div className="absolute" style={{ inset: `${((1 - frame.scale) / 2) * 100}%` }}>
+              {originalIsVideo ? (
+                <video src={originalUrl} muted loop autoPlay playsInline className="size-full object-contain" aria-label="Original video" />
+              ) : (
+                <img src={originalUrl} alt="Original screenshot" className="size-full object-contain" />
+              )}
+            </div>
+          </div>
+        )}
         {originalUrl &&
+          !frame &&
           (originalIsVideo ? (
             <video src={originalUrl} muted loop autoPlay playsInline className="absolute inset-0 size-full object-contain" aria-label="Original video" />
           ) : (
@@ -556,6 +576,7 @@ export function SceneControls({
   allowOriginal = false,
   zoomOut = false,
   ui,
+  backgroundExtra,
 }: {
   lib: MockupLibrary;
   sceneId: string | null;
@@ -567,6 +588,8 @@ export function SceneControls({
   zoomOut?: boolean;
   /** The host app's own segmented control and switch (the Studio's). */
   ui?: MockupUi;
+  /** Under the background colour, on scenes that have one: the Studio's background picture. */
+  backgroundExtra?: ReactNode;
 }) {
   const uid = useId();
   const list = useSceneList();
@@ -755,6 +778,7 @@ export function SceneControls({
             {scene.recipe.background && (
               <ColorField label="Background" value={view.bg} fallback={scene.recipe.background.default} onChange={(bg) => onView({ bg })} />
             )}
+            {scene.recipe.background && backgroundExtra}
             {scene.recipe.tint && (
               <ColorField label={tintLabel} value={view.tint} fallback={scene.recipe.tint.ref} onChange={(tint) => onView({ tint })} swatches={DEVICE_COLOURS} />
             )}

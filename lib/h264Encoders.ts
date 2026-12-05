@@ -1,4 +1,4 @@
-// Which H.264 encoder the Studio's videos are made with.
+// Which H.264 encoder Studio and preview videos are made with (identical copy in shemoqmedi/lib/h264Encoders.ts).
 //
 // Chrome's hardware H.264 encoder on a Windows laptop (the GPU's, through
 // Media Foundation) now and then writes a frame with black and white blocks

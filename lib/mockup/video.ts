@@ -8,6 +8,7 @@
 import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample } from "mediabunny";
 import { h264Encoders } from "@/lib/h264Encoders";
 import { createMockupRenderer, drawMockup, type MockupLayers, type MockupView } from "./compose";
+import { drawFramed } from "./framed";
 
 /** Longest video that can be put in a scene here (the browser holds the result in memory). */
 export const SCENE_VIDEO_MAX_SECONDS = 180;
@@ -19,8 +20,13 @@ export type SceneVideoBadge = { image: ImageBitmap; place: (width: number, heigh
 export type SceneVideoOptions = {
   /** The source video file. */
   source: Blob;
-  /** The scene and framing; null = the video as it is (only the badge is added). */
-  scene: { layers: MockupLayers; view: MockupView } | null;
+  /**
+   * The scene and framing; null = the video as it is (only the badge is
+   * added). `backdrop`: the picture view.bgImage names, decoded.
+   */
+  scene: { layers: MockupLayers; view: MockupView; backdrop?: ImageBitmap | null } | null;
+  /** No scene: the video set whole in the middle of a background picture, at `scale` of the frame (needs width and height). */
+  frame?: { image: ImageBitmap; scale: number } | null;
   /** Size of the finished video (even numbers). For `scene: null`, the source's own size (scaled down to fit) is used when missing. */
   width?: number;
   height?: number;
@@ -93,7 +99,10 @@ export async function renderSceneVideo(o: SceneVideoOptions): Promise<SceneVideo
     const out = new OffscreenCanvas(width, height);
     const g = out.getContext("2d");
     if (!g) throw new Error("This browser can't make videos. Use a recent Chrome or Edge on a computer.");
-    if (renderer && o.scene) renderer.setScene(o.scene.layers);
+    if (renderer && o.scene) {
+      renderer.setScene(o.scene.layers);
+      renderer.setBackdrop(o.scene.view.bgImage ? (o.scene.backdrop ?? null) : null);
+    }
     let first = true;
 
     const process = (sample: VideoSample) => {
@@ -103,6 +112,8 @@ export async function renderSceneVideo(o: SceneVideoOptions): Promise<SceneVideo
           // The first frame sets the colour shown below a short video; later frames keep it.
           renderer.setShot(frame, { keepFill: !first });
           drawMockup(renderer, gl, g, width, height, o.scene.view, 1.5);
+        } else if (o.frame) {
+          drawFramed(g, width, height, o.frame.image, frame, o.frame.scale);
         } else {
           g.fillStyle = "#000";
           g.fillRect(0, 0, width, height);

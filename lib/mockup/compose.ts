@@ -93,6 +93,12 @@ export type MockupView = {
   fit?: "width" | "fill";
   /** Background colour "#rrggbb", for scenes that have one. Missing = the scene's own. */
   bg?: string;
+  /**
+   * A picture as the background instead of the colour, for scenes that have
+   * one (its URL): it covers the whole finished picture, the device's shadows
+   * fall on it. Missing = the colour.
+   */
+  bgImage?: string;
   /** Colour of the scene's coloured object (device, stand), "#rrggbb". Missing = its own. */
   tint?: string;
   /** Colour of the screen's edge (bezel), "#rrggbb". Missing = its own. */
@@ -184,6 +190,9 @@ uniform sampler2D uScene;     // W
 uniform sampler2D uBgK;       // B
 uniform int uHasBg;
 uniform vec3 uBg;
+uniform int uHasBgImg;        // a picture instead of the background colour
+uniform sampler2D uBgImg;
+uniform vec2 uBgImgSize;
 uniform int uHasTint;
 uniform vec3 uTint;
 uniform float uTintRef;       // luminance of the object's own colour
@@ -295,7 +304,14 @@ void main() {
       dev = mix(dev, a * uBezel, rim * smoothstep(0.0, 0.08, off) * smoothstep(0.02, 0.06, abs(toward)));
     }
   }
-  vec3 c = clamp(dev + b * uBg, 0.0, 1.0);
+  // The background: its colour, or a picture covering the whole output (centred, cropped to fit).
+  vec3 bgc = uBg;
+  if (uHasBgImg == 1) {
+    float bk = max(uOut.x / uBgImgSize.x, uOut.y / uBgImgSize.y);
+    vec2 bd = uBgImgSize * bk;
+    bgc = texture(uBgImg, clamp((o - (uOut - bd) * 0.5) / bd, 0.0, 1.0), uSceneBias).rgb;
+  }
+  vec3 c = clamp(dev + b * bgc, 0.0, 1.0);
 
   // The screen's light on the room (stage screens), never on the screen itself.
   if (uSpillCount > 0) {
@@ -397,7 +413,7 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
   const U = (n: string) => gl.getUniformLocation(prog, n);
-  const units = { scene: 0, shot: 1, bgk: 2, screen: 3 } as const;
+  const units = { scene: 0, shot: 1, bgk: 2, screen: 3, bgImg: 4 } as const;
   const textures = new Map<number, WebGLTexture>();
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
   const maxAniso = aniso ? Math.min(16, Number(gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) || 1) : 1;
@@ -432,10 +448,14 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   gl.uniform1i(U("uShot"), units.shot);
   gl.uniform1i(U("uBgK"), units.bgk);
   gl.uniform1i(U("uScreenK"), units.screen);
+  gl.uniform1i(U("uBgImg"), units.bgImg);
+  upload(units.bgImg, null);
 
   let layers: MockupLayers | null = null;
   let shotSize: [number, number] = [1, 1];
   let fill: [number, number, number] = [0, 0, 0];
+  let backdrop: TexImageSource | null = null;
+  let backdropSize: [number, number] = [1, 1];
 
   return {
     setScene(next: MockupLayers) {
@@ -455,6 +475,16 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       if (!opts.keepFill) fill = bottomColour(shot, shotSize);
       upload(units.shot, shot);
     },
+    /**
+     * The picture drawn as the background (view.bgImage, decoded), or null
+     * for the colour. Used only by scenes whose background can be changed.
+     */
+    setBackdrop(next: TexImageSource | null) {
+      if (backdrop === next) return;
+      backdrop = next;
+      backdropSize = next ? sizeOf(next) : [1, 1];
+      upload(units.bgImg, next);
+    },
     /** The largest picture this browser can draw in one pass, per side. */
     maxSide,
     /** `sharpen`: the mipmap bias (default on); off draws the way the tool did before 2026-12-02. */
@@ -471,6 +501,8 @@ export function createMockupRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       const bg = layers.bgk && r.background ? (parseHex(view.bg) ?? parseHex(r.background.default)) : null;
       gl.uniform1i(U("uHasBg"), bg ? 1 : 0);
       gl.uniform3f(U("uBg"), ...(bg ?? [1, 1, 1]));
+      gl.uniform1i(U("uHasBgImg"), bg && backdrop && view.bgImage ? 1 : 0);
+      gl.uniform2f(U("uBgImgSize"), backdropSize[0], backdropSize[1]);
       const tintRef = bg && r.tint ? parseHex(r.tint.ref) : null;
       const tint = tintRef ? parseHex(view.tint) : null;
       gl.uniform1i(U("uHasTint"), tint ? 1 : 0);

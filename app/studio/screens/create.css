@@ -219,3 +219,10 @@
   .st .st-mock input[type="range"]::-webkit-slider-thumb, .st input.st-pe-range::-webkit-slider-thumb { transition: none; }
   .st .st-mock input[type="range"]:active::-webkit-slider-thumb, .st input.st-pe-range:active::-webkit-slider-thumb { transform: none; }
 }
+
+/* Background picture (PictureEditor BackgroundPicture): its thumbnail, then upload / library / remove. */
+.st-pe-bgpic { display: grid; gap: 8px; }
+.st-pe-bgpic-row { display: flex; align-items: center; gap: 12px; }
+.st .st-pe-bgpic-thumb { flex: none; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; background: var(--st-ph); box-shadow: var(--st-ring); }
+.st-pe-bgpic-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.st-pe-bgpic-acts { display: flex; flex-wrap: wrap; gap: 8px; }

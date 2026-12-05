@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 import { useMockupLibrary } from "@/components/admin/mockup/parts";
 import { loadShot } from "@/lib/mockup/library";
 import { loadVideoFile, renderSceneVideo } from "@/lib/mockup/video";
-import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
+import { FEED_SHAPES, SHAPES, VIDEO_SIZES, badgeBox, loadBadge, renderBadgedPicture, renderFramedPicture, renderScenePicture, type MockupFormat } from "@/lib/studio/postImage";
 import { POST_VIDEO_MAX_BYTES } from "@/lib/studio/postVideo";
 import { BadgeControls, PicturePreview, SceneFields, startView, type Look } from "../create/PictureEditor";
 import { ShapePicker } from "../create/ShapePicker";
@@ -88,7 +88,9 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
   }
 
   const wasScene = !!made;
-  const unchanged = !look.scene && !look.badge && !wasScene;
+  // Without a scene: set whole on a background picture, in the post's shape.
+  const frame = !look.scene && look.frame ? look.frame : null;
+  const unchanged = !look.scene && !look.badge && !frame && !wasScene;
   const sceneOff = !!look.scene && lib.folder !== "ready";
 
   async function save() {
@@ -100,14 +102,17 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
       const scene = look.scene ? lib.mockups.find((x) => x.recipe.id === look.scene!.scene) : null;
       if (look.scene && !scene) throw new Error("This scene is not in the mockup folder.");
       const settings = look.scene ? { ...look.scene, format: shape, ...(look.badge ? { badge: look.badge } : {}) } : null;
-      if (isVideo && (look.scene || look.badge)) {
+      const bgUrl = look.scene?.bgImage ?? frame?.image ?? null;
+      const backdrop = bgUrl ? await loadShot(bgUrl) : null;
+      if (isVideo && (look.scene || look.badge || frame)) {
         const badge = look.badge;
         const art = badge ? await loadBadge(badge) : null;
         setProgress(0);
         const video = await renderSceneVideo({
           source: await loadVideoFile(sourceUrl),
-          scene: scene && look.scene ? { layers: await scene.load(), view: look.scene } : null,
-          ...(look.scene ? VIDEO_SIZES[shape] : {}),
+          scene: scene && look.scene ? { layers: await scene.load(), view: look.scene, backdrop } : null,
+          ...(look.scene || frame ? VIDEO_SIZES[shape] : {}),
+          frame: frame && backdrop ? { image: backdrop, scale: frame.scale } : null,
           badge: art && badge ? { image: art, place: (w, h) => badgeBox(w, h, badge, art.width / art.height) } : null,
           keepAudio: true,
           maxBytes: POST_VIDEO_MAX_BYTES,
@@ -122,9 +127,12 @@ function Editor({ post, index, resets, onSave, onClose }: { post: PostDetailData
       } else if (look.scene) {
         const m = lib.mockups.find((x) => x.recipe.id === look.scene!.scene);
         if (!m) throw new Error("This scene is not in the mockup folder.");
-        const picture = await renderScenePicture(await m.load(), await loadShot(sourceUrl), look.scene, shape, look.badge);
+        const picture = await renderScenePicture(await m.load(), await loadShot(sourceUrl), look.scene, shape, look.badge, backdrop);
         const settings = { ...look.scene, format: shape, ...(look.badge ? { badge: look.badge } : {}) };
         picked = await uploadMadePicture(picture, name, socialAuth, (args) => register(args), { source: sourceUrl, mockup: settings });
+      } else if (frame && backdrop) {
+        const picture = await renderFramedPicture(await loadShot(sourceUrl), backdrop, frame.scale, shape, look.badge);
+        picked = await uploadMadePicture(picture, name, socialAuth, (args) => register(args));
       } else if (look.badge) {
         const picture = await renderBadgedPicture(await loadShot(sourceUrl), look.badge);
         picked = await uploadMadePicture(picture, name, socialAuth, (args) => register(args));

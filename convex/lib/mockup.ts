@@ -41,6 +41,8 @@ export const vMockup = v.object({
   fit: v.optional(v.union(v.literal("width"), v.literal("fill"))),
   /** Background colour "#rrggbb", for scenes that have one. Absent: the scene's own colour. */
   bg: v.optional(v.string()),
+  /** A picture (its URL) as the background instead of the colour, for scenes that have one (Studio). Absent: the colour. */
+  bgImage: v.optional(v.string()),
   /** Colour of the scene's coloured object (device, poster stand), "#rrggbb". Absent: its own colour. */
   tint: v.optional(v.string()),
   /** Colour of the screen's edge (bezel) on device scenes, "#rrggbb". Absent: its own colour. */
